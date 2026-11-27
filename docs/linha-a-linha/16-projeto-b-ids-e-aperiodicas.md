@@ -12,7 +12,7 @@ O Projeto B traz dois tipos novos de tarefa e os servidores. Antes de simular qu
 
 Exemplo: `4;FF9900;10;1;-5;5;0,5,12` é a tarefa 4, esporádica, com chegadas nos ticks 10, 15 e 22. Intervalo mínimo 5: as distâncias são 5 e 7, então ela é aceita. Com `0,3,10` a distância 3 é menor que 5 e ela é **ignorada** com aviso.
 
-Nesta sessão as aperiódicas e esporádicas são lidas, verificadas e guardadas numa lista separada (`Configuracao.aperiodicas`). Quem as executa são os servidores (sessões 2 a 4). Até lá, um aviso diz ao usuário que elas ainda não executam.
+Nesta sessão as aperiódicas e esporádicas são lidas, verificadas e guardadas numa lista separada (`Configuracao.aperiodicas`). Quem as executa são os servidores (sessões 2 a 4). Até lá, um aviso diz ao usuário que elas ainda não executam. (Na sessão 2 esse aviso saiu: o BS já as executa. Ver [17](17-projeto-b-fila-e-background.md).)
 
 ## A regra de ordem do eixo Y (req. 2.5)
 

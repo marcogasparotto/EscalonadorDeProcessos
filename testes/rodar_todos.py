@@ -76,7 +76,8 @@ def rodar_regressao():
         try:
             config = CarregadorConfiguracao().carregar(caminho)
             # Lê o arquivo exatamente como a interface faz.
-            sim = Simulador(config.algoritmo, config.quantum, config.num_cpus, config.tarefas)
+            sim = Simulador(config.algoritmo, config.quantum, config.num_cpus,
+                            config.tarefas + config.aperiodicas)   # igual à interface
             # Cria o simulador com as tarefas periódicas lidas.
             sim.reiniciar()
             # Prepara o tick inicial.

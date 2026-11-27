@@ -203,7 +203,10 @@ class Aplicacao(tk.Tk):
             messagebox.showerror("Erro ao carregar arquivo", str(erro))
             return
 
-        self.simulador = Simulador(config.algoritmo, config.quantum, config.num_cpus, config.tarefas)
+        # Projeto B: aperiódicas e esporádicas vão na mesma lista, para aparecerem na tabela e no Gantt.
+        # O simulador sabe pelo tipo de cada tarefa que elas não entram no RM/EDF.
+        self.simulador = Simulador(config.algoritmo, config.quantum, config.num_cpus,
+                                   config.tarefas + config.aperiodicas)
         self.simulador.reiniciar()
         self.caminho_arquivo_atual = caminho
         self.svg_exportado_automaticamente = False
@@ -752,6 +755,7 @@ class Aplicacao(tk.Tk):
         rotulos_estado = {
             'nao_chegou': 'Não chegou', 'pronta': 'Pronta', 'executando': 'Executando',
             'suspensa': 'Suspensa', 'concluida': 'Concluída',
+            'ocioso': 'Ocioso',   # Projeto B: Background Server sem aperiódica para executar
         }
 
         for tid in sorted(s.tarefas_por_id.keys(), key=chave_ordenacao_id):  # Projeto B: IDs mistos
@@ -768,7 +772,9 @@ class Aplicacao(tk.Tk):
             restante_texto = str(et['restante_atual']) if et['estado'] in (
                 'pronta', 'executando', 'suspensa') else "—"
             prazo_texto = str(et['prazo_abs_atual']) if et['prazo_abs_atual'] is not None else "—"
-            instancia_texto = f"{et['instancias_liberadas']}/{ATIVACOES_POR_TAREFA}"
+            total = s.total_ativacoes(s.tarefas_por_id[tid])
+            # Projeto B: 10 nas periódicas, o número de chegadas nas aperiódicas, 0 no BS.
+            instancia_texto = f"{et['instancias_liberadas']}/{total}" if total else "—"
             deadline_texto = "SIM" if et['deadline_perdido'] else "não"
 
             tags = ("deadline_perdido",) if et['deadline_perdido'] else ()
@@ -839,7 +845,9 @@ class Aplicacao(tk.Tk):
                 continue
             y = y_por_tarefa[tid]
             x1, x2 = x_do_tick(ini), x_do_tick(fim)
-            if estado == 'executando':
+            if estado in ('executando', 'servidor'):
+                # Projeto B: 'servidor' = o servidor executou uma aperiódica neste tick.
+                # Por enquanto desenha igual; a diferenciação com legenda vem na sessão 7.
                 canvas.create_rectangle(x1, y + 3, x2, y + ALTURA_LINHA - 3,
                                         fill=s.tarefas_por_id[tid].cor, outline="#333333")
                 if idx_cpu is not None and (x2 - x1) > 24:

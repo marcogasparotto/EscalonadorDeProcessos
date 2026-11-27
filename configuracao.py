@@ -14,9 +14,10 @@ from constantes import MAX_CPUS, PALETA_CORES_PADRAO
 from escalonadores import ALGORITMOS_DE_ESCALONAMENTO
 # Importa o dicionário de algoritmos registrados (RM, EDF...). Usado para validar o nome do algoritmo lido no arquivo.
 
-from tarefa import Tarefa, normalizar_id
+from tarefa import NOMES_SERVIDORES, Tarefa, normalizar_id
 # Importa a classe Tarefa, que guarda os dados estáticos de cada tarefa lida,
 # e normalizar_id, que transforma o texto do ID em int (ex.: 3) ou texto em maiúsculas (ex.: 'BS01').
+# NOMES_SERVIDORES ('BS' -> 'Background Server'...) é usado no aviso de servidores reconhecidos (sessão 2).
 
 
 class Configuracao:
@@ -210,16 +211,40 @@ class CarregadorConfiguracao:
             # Sem nenhuma periódica não há o que simular: aperiódicas sozinhas
             # precisam de um servidor, e servidor é declarado como tarefa periódica.
             raise ValueError("Nenhuma tarefa periódica (ou servidor) válida foi encontrada no arquivo.")
-        if aperiodicas:
-            # TEMPORÁRIO (sessão 1 do Projeto B): as aperiódicas/esporádicas já são lidas e
-            # verificadas, mas o simulador ainda não as executa (isso vem com os servidores).
-            # O aviso deixa isso claro para o usuário em vez de elas sumirem em silêncio.
-            descricao = ', '.join(f"{t.id} ({'aperiódica' if t.tipo == 'aperiodica' else 'esporádica'})"
-                                  for t in aperiodicas)
-            avisos.append(f"Tarefas lidas e aceitas: {descricao}. Elas ainda não são executadas "
-                          "nesta versão: a execução pelos servidores está em desenvolvimento.")
+        self._avisos_de_servidores(tarefas, aperiodicas, avisos)
+        # Projeto B: sinaliza os servidores encontrados e o que acontece com as aperiódicas (D1, D5, D6).
         return Configuracao(algoritmo, quantum, num_cpus, tarefas, avisos, aperiodicas)
         # Empacota tudo em um objeto Configuracao e devolve.
+
+    @staticmethod
+    def _avisos_de_servidores(tarefas, aperiodicas, avisos):
+        """Projeto B: avisos sobre servidores, mostrados ao carregar o arquivo.
+
+        - D1 (anotação A5 do professor): "sinalização na entrada de um servidor".
+        - D6: o Background Server não tem capacidade; duração e período da linha não valem.
+        - D5: aperiódicas sem servidor que as execute carregam, mas o usuário é avisado."""
+        servidores = [t for t in tarefas if t.servidor]
+        # Tarefas cujo ID é BSxx, PSxx, DSxx ou SSxx.
+        if servidores:
+            lista = ', '.join(f"{t.id} = {NOMES_SERVIDORES[t.servidor]}" for t in servidores)
+            # Ex.: "BS01 = Background Server, PS02 = Polling Server".
+            avisos.append(f"Servidores reconhecidos: {lista}.")
+        for t in servidores:
+            if t.servidor == 'BS':
+                avisos.append(f"{t.id}: o Background Server não tem capacidade; a duração ({t.duracao}) "
+                              f"e o período ({t.periodo}) da linha são ignorados. Ele executa as aperiódicas "
+                              "só nas CPUs que nenhuma tarefa periódica está usando.")
+            else:
+                # TEMPORÁRIO (sessão 2): PS, DS e SS chegam nas sessões 3 e 4.
+                avisos.append(f"{t.id}: nesta versão o {NOMES_SERVIDORES[t.servidor]} ainda executa "
+                              "como uma tarefa periódica comum e não atende aperiódicas.")
+        tem_bs = any(t.servidor == 'BS' for t in servidores)
+        # Sessão 2: só o BS executa aperiódicas.
+        if aperiodicas and not tem_bs:
+            ids = ', '.join(str(t.id) for t in aperiodicas)
+            # Ex.: "3, 4".
+            motivo = "nenhum servidor declarado" if not servidores else "nenhum servidor que execute aperiódicas"
+            avisos.append(f"{motivo.capitalize()}: as aperiódicas/esporádicas {ids} não serão executadas.")
 
     # ------------------------------------------------------------------
     def _ler_cabecalho(self, linha):

@@ -36,6 +36,7 @@ EDF;1;1                 <- algoritmo;quantum;CPUs
 | teste_13_ids_texto | RM;2;1 | Projeto B: IDs de texto (`bs01`, `PS02`, `BS2`) misturados com números; ordem do eixo Y. | tick 361 · 0 |
 | teste_14_aperiodicas_esporadicas | RM;2;1 | Projeto B: aperiódica (período 0) e esporádicas (período < 0, chegadas em lista_eventos). | só leitura (sessão 1) |
 | teste_15_esporadica_invalida | RM;2;1 | Projeto B: esporádicas recusadas (intervalo mínimo violado, sem chegadas, valor inválido). | só leitura (sessão 1) |
+| teste_16_background | RM;2;1 | Projeto B: figura 2.14 do capítulo. A (4, 10), B (8, 20), aperiódicas C (chega 5) e D (chega 12), BS01. C e D só rodam em 16 e 17. | CPU0 `AAAABBBBBBAAAABBCD..`, 0 perdidos |
 
 ## Roteiro sugerido para a demonstração
 
@@ -45,6 +46,7 @@ EDF;1;1                 <- algoritmo;quantum;CPUs
 4. `teste_05_deadline_miss`: prazo perdido em vermelho.
 5. `teste_08_eventos_bloqueio`: suspensão em preto.
 6. `teste_09_aperiodica_ignorada`: aviso ao carregar.
+6b. `teste_16_background` (Projeto B): avançar até o tick 18 e mostrar C e D rodando só depois de A e B, com a linha do BS01 ocupada.
 7. Executar tudo e abrir o SVG gerado.
 
 ## Rodar todos os testes de uma vez (Projeto B)

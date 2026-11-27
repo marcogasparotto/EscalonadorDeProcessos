@@ -84,6 +84,44 @@ class Simulador:
             # Ids dos jobs ainda não concluídos desta tarefa.
         }
 
+    # ------------------- Projeto B: tipos de tarefa e servidores -------------------
+    # As aperiódicas, as esporádicas e os servidores ficam na mesma lista 'definicoes'
+    # das periódicas, para a interface (tabela, Gantt, legenda) mostrá-las sem mudança.
+    # Quem separa o comportamento são as funções abaixo.
+
+    @staticmethod
+    def instantes_de_chegada(tarefa):
+        """Ticks absolutos em que uma aperiódica ou esporádica libera um job."""
+        if tarefa.tipo == 'aperiodica':
+            # Aperiódica (período 0): chega uma única vez, no ingresso.
+            return [tarefa.ingresso]
+        return [tarefa.ingresso + c for c in tarefa.chegadas]
+        # Esporádica: as chegadas do arquivo são relativas ao ingresso (req. B 1.3).
+        # Ex.: ingresso 2 e chegadas 0,5,12 -> jobs nos ticks 2, 7 e 14.
+
+    def total_ativacoes(self, tarefa):
+        """Quantos jobs a tarefa libera na simulação inteira."""
+        if tarefa.servidor == 'BS':
+            # O Background Server não tem jobs próprios: ele só executa jobs da fila de aperiódicas.
+            return 0
+        if tarefa.tipo == 'periodica':
+            # Periódica (e, por enquanto, PS/DS/SS): o limite de 10 do Projeto A (req. 4.4).
+            return ATIVACOES_POR_TAREFA
+        return len(self.instantes_de_chegada(tarefa))
+        # Aperiódica: 1. Esporádica: uma por chegada listada.
+
+    def _ids_background(self):
+        """IDs dos Background Servers, em ordem (BS01 antes de BS2)."""
+        return sorted((t.id for t in self.definicoes if t.servidor == 'BS'),
+                      key=chave_ordenacao_id)
+
+    def _aperiodicas_executaveis(self):
+        """Diz se alguém vai executar as aperiódicas nesta versão.
+
+        Sessão 2: só o BS executa aperiódicas. Sem BS, elas nunca rodam (aviso D5),
+        e o fim da simulação não pode esperar por elas, senão nunca terminaria."""
+        return bool(self._ids_background())
+
     def reiniciar(self):
         """Reinicia o relógio, TCBs, jobs, CPUs, histórico e sorteios."""
         self.tick = min(t.ingresso for t in self.definicoes)
@@ -94,9 +132,10 @@ class Simulador:
         # Esvazia a lista de jobs, pois a simulação está recomeçando.
         self.proximo_job_id = 1
         # Os ids voltam a começar em 1.
-        self.cpus = [{'ligada': False, 'tarefa': None, 'job': None}
+        self.cpus = [{'ligada': False, 'tarefa': None, 'job': None, 'servidor': None}
                      for _ in range(self.num_cpus)]
         # Cria uma CPU por unidade de num_cpus, todas começando desligadas e sem job.
+        # Projeto B: 'servidor' diz qual servidor está usando a CPU para rodar uma aperiódica (None = nenhum).
         self.finalizado = False
         # A simulação ainda não terminou.
         self.historico = []
@@ -142,13 +181,29 @@ class Simulador:
             et['concluidas'] = sum(1 for j in self.jobs.values()
                                    if j.tarefa == t.id and j.estado == 'concluido')
             # Conta quantas ativações desta tarefa já terminaram.
+            if t.servidor == 'BS':
+                # Projeto B: o BS não tem jobs. O TCB dele mostra se está usando alguma CPU agora.
+                cpu_do_bs = next((i for i, c in enumerate(self.cpus)
+                                  if c.get('servidor') == t.id), None)
+                # Índice da CPU onde o BS executa uma aperiódica, ou None se ele está parado.
+                et.update({
+                    'liberacao_atual': None, 'prazo_abs_atual': None, 'restante_atual': 0,
+                    'estado': 'executando' if cpu_do_bs is not None else 'ocioso',
+                    # 'ocioso' = sem aperiódica para executar ou sem CPU sobrando das periódicas.
+                    'cpu': cpu_do_bs, 'execucao_continua_desde': None,
+                    'eventos_pendentes': [], 'bloqueio_fim': None, 'deadline_perdido': False,
+                })
+                continue
+                # Pula o resto: nada abaixo se aplica a quem não tem jobs.
             visivel = self._job_visivel(t.id)
             # Escolhe o job que a interface deve mostrar para esta tarefa.
             if visivel is None:
                 # Não há job pendente: a tarefa ou ainda não chegou ou já terminou.
-                terminou = (et['instancias_liberadas'] >= ATIVACOES_POR_TAREFA
-                            and et['concluidas'] >= ATIVACOES_POR_TAREFA)
-                # Terminou só se já liberou e concluiu as 10 ativações.
+                total = self.total_ativacoes(t)
+                # 10 para periódicas; para aperiódicas e esporádicas, o número de chegadas.
+                terminou = (et['instancias_liberadas'] >= total
+                            and et['concluidas'] >= total)
+                # Terminou só se já liberou e concluiu todas as ativações.
                 et.update({
                     'liberacao_atual': None, 'prazo_abs_atual': None,
                     'restante_atual': 0,
@@ -201,7 +256,8 @@ class Simulador:
                 cpu['job'] = None
                 cpu['tarefa'] = None
                 cpu['ligada'] = False
-                # A CPU fica desligada e vazia.
+                cpu['servidor'] = None
+                # A CPU fica desligada e vazia (e sem servidor, no caso de uma aperiódica).
         job = self.jobs[jid]
         # Pega o job para atualizar o outro lado da ligação.
         job.cpu = None
@@ -228,11 +284,13 @@ class Simulador:
                 # Marca como concluído.
                 job.conclusao = tick
                 # Registra o tick de conclusão (usado nas métricas Tt).
-                ultima = (self.estado_tarefas[job.tarefa]['instancias_liberadas'] >= ATIVACOES_POR_TAREFA
+                total = self.total_ativacoes(self.tarefas_por_id[job.tarefa])
+                # Quantas ativações a tarefa tem ao todo (10 nas periódicas; nas aperiódicas, o número de chegadas).
+                ultima = (self.estado_tarefas[job.tarefa]['instancias_liberadas'] >= total
                           and sum(1 for j in self.jobs.values()
                                   if j.tarefa == job.tarefa and j.estado == 'concluido')
-                          >= ATIVACOES_POR_TAREFA)
-                # Verifica se esta é a última ativação da tarefa: já foram liberadas as 10 e todas as 10 concluídas.
+                          >= total)
+                # Verifica se esta é a última ativação da tarefa: todas já foram liberadas e concluídas.
                 eventos.append({'tipo': 'conclusao_tarefa' if ultima else 'conclusao_instancia',
                                 'tarefa': job.tarefa, 'job': jid})
                 # Registra o evento. O tipo diferencia a última conclusão das demais, para o Gantt desenhar símbolos distintos.
@@ -299,6 +357,26 @@ class Simulador:
             # Para cada tarefa, verifica se é hora de liberar nova ativação.
             et = self.estado_tarefas[t.id]
             # TCB da tarefa.
+            if t.servidor == 'BS':
+                # Projeto B: o Background Server não libera jobs próprios (não tem capacidade, D6).
+                continue
+            if t.tipo != 'periodica':
+                # Projeto B: aperiódica ou esporádica. Libera um job em cada instante de chegada.
+                # O job NÃO entra na fila do RM/EDF: ele vai para a fila de aperiódicas (ver _fila_aperiodicas).
+                if not self._aperiodicas_executaveis():
+                    # Sem servidor (D5): ninguém executaria o job. Ele ficaria parado e marcaria
+                    # um prazo perdido falso; o carregador já avisou que ela não será executada.
+                    continue
+                instantes = self.instantes_de_chegada(t)
+                while (et['instancias_liberadas'] < len(instantes)
+                       and tick >= instantes[et['instancias_liberadas']]):
+                    # 'while' e não 'if': protege o caso raro de duas chegadas no mesmo tick.
+                    jid = self._criar_job(t)
+                    # Cria o job da chegada (prazo absoluto = tick + prazo relativo, como nas periódicas).
+                    eventos.append({'tipo': 'chegada', 'tarefa': t.id, 'job': jid})
+                    # Registra a chegada, para o Gantt desenhar a seta.
+                continue
+                # Não passa pela conta de período abaixo.
             if et['instancias_liberadas'] >= ATIVACOES_POR_TAREFA:
                 # Já liberou as 10 ativações: não libera mais.
                 continue
@@ -401,6 +479,58 @@ class Simulador:
         return set(mais_antigo.values())
         # Devolve o conjunto dos ids de um job por tarefa: o que pode disputar CPU.
 
+    def _eh_aperiodico(self, jid):
+        """Projeto B: o job é de uma aperiódica ou esporádica (só um servidor o executa)."""
+        return self.tarefas_por_id[self.jobs[jid].tarefa].tipo != 'periodica'
+
+    def _fila_aperiodicas(self, mais_antigo):
+        """Fila global de aperiódicas, FIFO (cap. 2.8, p. 58; decisão D7).
+
+        Ordem de chegada; empate no mesmo tick é resolvido pelo ID da tarefa.
+        O prazo não muda a ordem. É uma fila só, compartilhada por todos os
+        servidores (req. B 2.2)."""
+        fila = [jid for jid, j in self.jobs.items()
+                if self._eh_aperiodico(jid) and jid in mais_antigo
+                and j.estado in ('pronta', 'executando')]
+        # Jobs aperiódicos que podem rodar agora. 'mais_antigo' garante que uma esporádica
+        # com duas chegadas pendentes rode uma de cada vez, como as periódicas.
+        fila.sort(key=lambda jid: (self.jobs[jid].liberacao,
+                                   chave_ordenacao_id(self.jobs[jid].tarefa),
+                                   self.jobs[jid].numero))
+        # Ordena por tick de chegada; depois pelo ID (C antes de D); depois pela ordem da ativação.
+        return fila
+
+    def _atender_background(self, cpus_sobrando, mais_antigo):
+        """Background Server (cap. 2.8, p. 49): usa só as CPUs que as periódicas deixaram livres.
+
+        Devolve {id do job aperiódico: id do BS que vai executá-lo}.
+        Cada BS executa no máximo um job por vez, em uma CPU (D9)."""
+        livres = self._ids_background()
+        # BSs ainda sem job nesta rodada. Ex.: ['BS01'].
+        atendidos = {}
+        # Resultado: job aperiódico -> BS que o executa.
+        for jid in self._fila_aperiodicas(mais_antigo):
+            # Percorre a fila na ordem FIFO: o primeiro que chegou é o primeiro atendido.
+            if len(atendidos) >= cpus_sobrando or not livres:
+                # Acabaram as CPUs sobrando ou os BSs livres: o resto da fila espera.
+                break
+            job = self.jobs[jid]
+            if job.servidor is None:
+                # Job ainda na fila, sem dono: o primeiro BS livre o pega.
+                servidor = livres[0]
+            elif job.servidor in livres:
+                # Job que este BS já tinha começado (e foi interrompido por uma periódica): continua com ele.
+                servidor = job.servidor
+            else:
+                # O job pertence a outro servidor que está ocupado: nenhum outro pode pegá-lo (D9).
+                continue
+            livres.remove(servidor)
+            # Este BS fica ocupado nesta rodada.
+            job.servidor = servidor
+            # Grava o dono do job até ele terminar.
+            atendidos[jid] = servidor
+        return atendidos
+
     def _escalonar(self):
         """Aplica RM/EDF, o rodízio por quantum e os cinco desempates do enunciado."""
         eventos = []
@@ -408,8 +538,10 @@ class Simulador:
         mais_antigo = self._jobs_mais_antigos_por_tarefa()
         # Conjunto dos jobs que podem competir (um por tarefa).
         elegiveis = [jid for jid, j in self.jobs.items()
-                     if jid in mais_antigo and j.estado in ('pronta', 'executando')]
+                     if jid in mais_antigo and j.estado in ('pronta', 'executando')
+                     and not self._eh_aperiodico(jid)]
         # Candidatos: jobs elegíveis que estão prontos ou já executando.
+        # Projeto B: aperiódicas ficam de fora do RM/EDF (req. B 1.1). Só um servidor as executa.
         self._aplicar_quantum(elegiveis)
         # Marca quem esgotou o quantum e precisa ceder vez.
         incumbentes = {cpu.get('job') for cpu in self.cpus if cpu.get('job') is not None}
@@ -448,6 +580,13 @@ class Simulador:
 
         selecionados = elegiveis[:vagas]
         # Os primeiros da lista, em número igual às vagas, são os que vão executar.
+
+        # Projeto B, Background Server: só depois que as periódicas escolheram as CPUs,
+        # as que sobraram vão para a fila de aperiódicas. Assim o BS nunca atrasa uma periódica.
+        atendidos_bs = self._atender_background(self.num_cpus - len(selecionados), mais_antigo)
+        # Ex.: 1 CPU, nenhuma periódica pronta -> sobra 1 CPU -> {job de C: 'BS01'}.
+        selecionados = selecionados + list(atendidos_bs)
+        # Os jobs aperiódicos entram no fim da lista; o código abaixo distribui as CPUs para todos.
 
         # Cada job mantém a CPU em que já estava (evita migrações artificiais).
         anteriores = {cpu.get('job'): idx for idx, cpu in enumerate(self.cpus)
@@ -491,7 +630,7 @@ class Simulador:
             jid = atribuicoes.get(idx)
             # Job atribuído a esta CPU, ou None se ela ficou livre.
             if jid is None:
-                cpu.update({'ligada': False, 'tarefa': None, 'job': None})
+                cpu.update({'ligada': False, 'tarefa': None, 'job': None, 'servidor': None})
                 # Sem job: a CPU é desligada.
                 continue
                 # Vai para a próxima CPU.
@@ -499,8 +638,10 @@ class Simulador:
             # Job que vai executar nesta CPU.
             nova_fatia = job.estado != 'executando' or job.cpu != idx
             # É uma nova fatia se o job não estava executando ou se mudou de CPU. Nova fatia = troca de contexto.
-            cpu.update({'ligada': True, 'tarefa': job.tarefa, 'job': jid})
+            cpu.update({'ligada': True, 'tarefa': job.tarefa, 'job': jid,
+                        'servidor': atendidos_bs.get(jid)})
             # Liga a CPU e registra a tarefa e o job que estão nela.
+            # Projeto B: se o job é aperiódico, guarda também o servidor que o executa (senão, None).
             job.estado = 'executando'
             # Marca o job como executando.
             job.cpu = idx
@@ -555,6 +696,11 @@ class Simulador:
                     # Na primeira vez que executa, registra o tick. Usado na métrica tr (tempo de resposta).
                 blocos.append((job.tarefa, idx, inicio, fim, 'executando'))
                 # Registra o bloco de execução: tarefa, CPU, início, fim e estado.
+                if cpu.get('servidor') is not None:
+                    blocos.append((cpu['servidor'], None, inicio, fim, 'servidor'))
+                    # Projeto B: a aperiódica rodou por meio de um servidor. A linha do servidor também
+                    # ganha um bloco, com estado 'servidor', para o Gantt mostrar QUEM a executou.
+                    # CPU None: a linha da CPU já tem o bloco da aperiódica, não pode contar duas vezes.
         for job in self.jobs.values():
             # Para os demais jobs (não executando), registra espera ou suspensão.
             if job.estado == 'suspensa':
@@ -571,12 +717,17 @@ class Simulador:
         # Decide quem executa no novo tick e acrescenta os eventos de escalonamento.
         self._sincronizar_tcbs()
         # Atualiza os TCBs agregados.
+        executa_aperiodicas = self._aperiodicas_executaveis()
+        # Projeto B: existe algum servidor que vai executar as aperiódicas?
         self.finalizado = all(
-            self.estado_tarefas[t.id]['instancias_liberadas'] >= ATIVACOES_POR_TAREFA and
-            self.estado_tarefas[t.id]['concluidas'] >= ATIVACOES_POR_TAREFA
+            self.estado_tarefas[t.id]['instancias_liberadas'] >= self.total_ativacoes(t) and
+            self.estado_tarefas[t.id]['concluidas'] >= self.total_ativacoes(t)
             for t in self.definicoes
+            if t.tipo == 'periodica' or executa_aperiodicas
         )
-        # A simulação termina quando TODAS as tarefas liberaram e concluíram as 10 ativações.
+        # A simulação termina quando TODAS as tarefas liberaram e concluíram suas ativações
+        # (10 nas periódicas; uma por chegada nas aperiódicas; o BS tem 0 e não segura o fim).
+        # Sem servidor, as aperiódicas ficam fora da conta: elas nunca rodariam e a simulação não acabaria (D5).
         self._registrar_snapshot(eventos, blocos)
         # Grava o estado deste tick, com os eventos e blocos, no histórico.
         return True

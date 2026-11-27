@@ -100,7 +100,8 @@ class ExportadorSVG:
             y = y_por_tarefa[tid]
             x1, x2 = x_do_tick(ini), x_do_tick(fim)
             w = max(1, x2 - x1)
-            if estado == 'executando':
+            if estado in ('executando', 'servidor'):
+                # Projeto B: 'servidor' = o servidor executou uma aperiódica (diferenciação visual na sessão 7).
                 partes.append(f'<rect x="{x1}" y="{y+2}" width="{w}" height="{altura_linha-4}" fill="{cor_por_tarefa[tid]}" stroke="#333333" stroke-width="0.5"/>')
                 if idx_cpu is not None and w > 20:
                     partes.append(f'<text x="{x1 + w/2}" y="{y + altura_linha/2 + 3}" font-size="8" text-anchor="middle" fill="#FFFFFF">CPU{idx_cpu}</text>')

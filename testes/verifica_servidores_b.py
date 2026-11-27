@@ -1,0 +1,132 @@
+"""
+Projeto B, sessão 2: verifica a fila de aperiódicas (FIFO) e o Background Server.
+É chamado por testes/rodar_todos.py, mas também roda sozinho:
+    /opt/homebrew/bin/python3.13 testes/verifica_servidores_b.py
+"""
+# Docstring do módulo: o que este arquivo testa e como rodá-lo sozinho.
+
+import os
+# Biblioteca padrão para montar caminhos de arquivo.
+import sys
+# Biblioteca padrão; usada para o Python achar os módulos do projeto (pasta acima de testes/).
+
+PASTA_TESTES = os.path.dirname(os.path.abspath(__file__))
+# Caminho da pasta testes/, onde estão os .cfg.
+sys.path.insert(0, os.path.dirname(PASTA_TESTES))
+# Coloca a pasta do projeto no caminho de importação, para achar configuracao.py e simulador.py.
+
+from configuracao import CarregadorConfiguracao
+# Leitor dos arquivos de configuração.
+from simulador import Simulador
+# Núcleo da simulação.
+
+
+def _simular(caminho):
+    """Carrega o arquivo, simula até o fim e devolve (configuração, simulador)."""
+    c = CarregadorConfiguracao().carregar(caminho)
+    # Lê e valida o arquivo.
+    sim = Simulador(c.algoritmo, c.quantum, c.num_cpus, c.tarefas + c.aperiodicas)
+    # Mesma chamada da interface: periódicas, servidores e aperiódicas juntos.
+    sim.reiniciar()
+    sim.executar_completo()
+    # Roda a simulação inteira.
+    return c, sim
+
+
+def _arquivo_temporario(nome, texto):
+    """Grava um .cfg pequeno dentro de testes/ e devolve o caminho (apagado depois do uso)."""
+    caminho = os.path.join(PASTA_TESTES, nome)
+    with open(caminho, 'w', encoding='utf-8') as f:
+        f.write(texto)
+    return caminho
+
+
+def _linha_cpu(sim, cpu, ate):
+    """Texto com quem executou na CPU em cada tick, de 0 até 'ate'. '.' = CPU livre.
+
+    Ex.: 'AAAABB' = A nos ticks 0-3, B nos ticks 4-5."""
+    blocos, _ = sim.obter_todos_os_blocos()
+    # Todos os blocos de execução da simulação.
+    return ''.join(next((str(t) for (t, c, ini, _fim, estado) in blocos
+                         if ini == k and c == cpu and estado == 'executando'), '.')
+                   for k in range(ate))
+    # Para cada tick k, procura o bloco que começou em k naquela CPU; se não houver, usa '.'.
+
+
+def _blocos_servidor(sim):
+    """Lista (servidor, tick) de cada tick em que um servidor executou uma aperiódica."""
+    blocos, _ = sim.obter_todos_os_blocos()
+    return [(t, ini) for (t, _c, ini, _f, estado) in blocos if estado == 'servidor']
+
+
+def rodar():
+    """Devolve uma lista de (nome, passou, detalhe), como rodar_todos.py espera."""
+    r = []
+    # Resultados acumulados.
+
+    # 1) Figura 2.14 do capítulo (Background Server). A (4, 10) e B (8, 20) com RM;
+    #    C chega em 5 e D em 12, cada uma com 1 de duração. Na figura, C e D só rodam
+    #    depois que a carga periódica termina: C em 16 e D em 17.
+    #    Arredondamento: na figura a chegada de C fica entre 4 e 6; usamos 5 (ticks inteiros).
+    c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_16_background.cfg'))
+    linha = _linha_cpu(sim, 0, 20)
+    esperado = 'AAAABBBBBBAAAABBCD..'
+    perdas = sum(1 for j in sim.jobs.values() if j.deadline_perdido)
+    ok = (linha == esperado and _blocos_servidor(sim)[:2] == [('BS01', 16), ('BS01', 17)]
+          and perdas == 0)
+    r.append(("teste_16 figura 2.14 (BS)", ok, f"CPU0 {linha} (esperado {esperado}); perdas {perdas}"))
+
+    # 2) Sinalização dos servidores ao carregar (D1) e aviso de que o BS não tem capacidade (D6).
+    texto = ' | '.join(c.avisos)
+    ok = 'Servidores reconhecidos: BS01 = Background Server' in texto and 'não tem capacidade' in texto
+    r.append(("avisos do servidor (D1, D6)", ok, texto))
+
+    # 3) Sem servidor (D5): o arquivo carrega, avisa, e as aperiódicas não rodam nem travam o fim.
+    c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_14_aperiodicas_esporadicas.cfg'))
+    rodaram = {j.tarefa for j in sim.jobs.values() if j.tempo_cpu > 0}
+    # Tarefas que usaram CPU.
+    ok = (any('Nenhum servidor declarado' in a for a in c.avisos)
+          and rodaram == {1, 2} and sim.finalizado)
+    r.append(("sem servidor (D5)", ok, f"usaram CPU: {sorted(rodaram)}; terminou: {sim.finalizado}"))
+
+    # 4) Preempção: o BS começa a aperiódica 9 e a periódica 1 chega no meio.
+    #    1 roda 0-1, 9 roda 2-4, 1 volta em 5-6 (preempta o BS), 9 termina em 7.
+    caminho = _arquivo_temporario('_tmp_bs_preempcao.cfg',
+                                  "RM;1;1\n1;3366CC;0;2;5;5;\n9;109618;2;4;0;50;\nBS01;888888;0;1;5;5;\n")
+    try:
+        _c, sim = _simular(caminho)
+        linha = _linha_cpu(sim, 0, 10)
+        job9 = next(j for j in sim.jobs.values() if j.tarefa == 9)
+        ok = linha == '11999119..' and job9.servidor == 'BS01' and job9.conclusao == 8
+        r.append(("BS cede a CPU para a periódica", ok, f"CPU0 {linha} (esperado 11999119..)"))
+    finally:
+        os.remove(caminho)
+
+    # 5) FIFO e um job por servidor (D7, D9): 2 CPUs livres, 1 BS, aperiódicas 7 e 8 chegam juntas.
+    #    Com um BS só, uma roda de cada vez, na ordem do ID (7 antes de 8), mesmo com CPU sobrando.
+    #    Com dois BSs, as duas rodam em paralelo.
+    base = "RM;1;2\n1;3366CC;0;1;20;20;\n8;FF9900;1;2;0;30;\n7;109618;1;2;0;30;\nBS01;888888;0;1;5;5;\n"
+    caminho = _arquivo_temporario('_tmp_bs_fifo.cfg', base)
+    try:
+        _c, sim = _simular(caminho)
+        fim = {j.tarefa: j.conclusao for j in sim.jobs.values() if j.tarefa in (7, 8)}
+        ok1 = fim == {7: 3, 8: 5}
+    finally:
+        os.remove(caminho)
+    caminho = _arquivo_temporario('_tmp_bs_dois.cfg', base + "BS02;777777;0;1;5;5;\n")
+    try:
+        _c, sim = _simular(caminho)
+        fim2 = {j.tarefa: j.conclusao for j in sim.jobs.values() if j.tarefa in (7, 8)}
+        donos = {j.tarefa: j.servidor for j in sim.jobs.values() if j.tarefa in (7, 8)}
+        ok2 = fim2 == {7: 3, 8: 3} and donos == {7: 'BS01', 8: 'BS02'}
+    finally:
+        os.remove(caminho)
+    r.append(("fila FIFO, 1 job por BS", ok1 and ok2,
+              f"1 BS: fim {fim}; 2 BS: fim {fim2}, donos {donos}"))
+
+    return r
+
+
+if __name__ == '__main__':
+    for nome, passou, detalhe in rodar():
+        print(f"[{'OK ' if passou else 'FALHOU'}] {nome}: {detalhe}")
