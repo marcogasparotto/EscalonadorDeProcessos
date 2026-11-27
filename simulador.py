@@ -18,6 +18,8 @@ from escalonadores import ALGORITMOS_DE_ESCALONAMENTO
 # Importa o registro de algoritmos (RM, EDF). É o que traduz o nome 'RM' na função de prioridade correspondente.
 from job import Job
 # Importa a classe Job: uma ativação periódica de uma tarefa, com seu próprio estado e métricas.
+from tarefa import chave_ordenacao_id
+# Projeto B: ordena IDs numéricos e de texto juntos (1, 2, BS01...). sorted() puro daria TypeError ao comparar int com str.
 
 
 class Simulador:
@@ -746,7 +748,7 @@ class Simulador:
         # Uma linha de métricas por tarefa.
         total_trocas = 0
         # Soma de todas as trocas de contexto do sistema.
-        for t in sorted(self.definicoes, key=lambda x: x.id):
+        for t in sorted(self.definicoes, key=lambda x: chave_ordenacao_id(x.id)):
             # Percorre as tarefas em ordem de id, para o relatório sair ordenado.
             jobs = [j for j in self.jobs.values()
                     if j.tarefa == t.id and j.estado == 'concluido']

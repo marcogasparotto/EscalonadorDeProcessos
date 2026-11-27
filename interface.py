@@ -18,7 +18,8 @@ from constantes import (
 from escalonadores import ALGORITMOS_DE_ESCALONAMENTO
 from exportador_svg import ExportadorSVG
 from simulador import Simulador
-from tarefa import Tarefa
+from tarefa import Tarefa, chave_ordenacao_id, normalizar_id
+# Projeto B: chave_ordenacao_id ordena IDs mistos (1, 2, BS01); normalizar_id converte o texto da tela no ID ('3' -> 3, 'bs01' -> 'BS01').
 
 
 class Aplicacao(tk.Tk):
@@ -167,7 +168,9 @@ class Aplicacao(tk.Tk):
         colunas = ("estado", "cpu", "restante", "prazo_abs", "instancia", "deadline")
         self.tabela_tarefas = ttk.Treeview(container, columns=colunas, show="tree headings", height=10)
         self.tabela_tarefas.heading("#0", text="Tarefa")
-        self.tabela_tarefas.column("#0", width=70, anchor="w")
+        # Projeto B: 70 cortava IDs de texto ("Tarefa BS01" aparecia como "Tarefa BS0").
+        # minwidth impede que a coluna encolha abaixo disso quando a janela é redimensionada.
+        self.tabela_tarefas.column("#0", width=96, minwidth=96, anchor="w")
         titulos = {"estado": "Estado", "cpu": "CPU", "restante": "Falta",
                    "prazo_abs": "Prazo abs.", "instancia": "Inst.", "deadline": "Prazo?"}
         larguras = {"estado": 82, "cpu": 42, "restante": 48, "prazo_abs": 68,
@@ -406,7 +409,9 @@ class Aplicacao(tk.Tk):
         tk.Label(cabecalho, text="Nova tarefa", bg=COR_FUNDO_APP, fg=COR_TEXTO_SECUNDARIO,
                  font=FONTE_TITULO).pack(anchor="w")
 
-        ids_existentes = self.simulador.tarefas_por_id.keys()
+        # Projeto B: só os IDs numéricos contam para sugerir o próximo (BS01 + 1 não existe,
+        # e max() misturando int com texto daria TypeError).
+        ids_existentes = [i for i in self.simulador.tarefas_por_id.keys() if isinstance(i, int)]
         proximo_id = (max(ids_existentes) + 1) if ids_existentes else 1
 
         campos = {}
@@ -430,9 +435,10 @@ class Aplicacao(tk.Tk):
 
         def aplicar():
             try:
-                novo_id = int(campos["id"].get())
-            except ValueError:
-                messagebox.showerror("Erro", "ID deve ser um número inteiro.", parent=janela)
+                novo_id = normalizar_id(campos["id"].get())
+                # Projeto B: aceita número (3) ou texto (BS01), igual ao arquivo de configuração.
+            except ValueError as erro_id:
+                messagebox.showerror("Erro", f"ID inválido: {erro_id}.", parent=janela)
                 return
             if novo_id in self.simulador.tarefas_por_id:
                 messagebox.showerror(
@@ -483,7 +489,7 @@ class Aplicacao(tk.Tk):
 
         tk.Label(janela, text="Tarefa:", bg=COR_FUNDO_APP, font=FONTE_PADRAO).grid(
             row=1, column=0, sticky="w", padx=16, pady=6)
-        ids = sorted(self.simulador.tarefas_por_id.keys())
+        ids = sorted(self.simulador.tarefas_por_id.keys(), key=chave_ordenacao_id)  # Projeto B: IDs mistos
         variavel_id = tk.StringVar(value=str(ids[0]))
         combo = ttk.Combobox(janela, textvariable=variavel_id,
                              values=[str(i) for i in ids], state="readonly")
@@ -503,7 +509,7 @@ class Aplicacao(tk.Tk):
         janela.columnconfigure(1, weight=1)
 
         def carregar_valores(*_args):
-            tarefa = self.simulador.tarefas_por_id[int(variavel_id.get())]
+            tarefa = self.simulador.tarefas_por_id[normalizar_id(variavel_id.get())]
             valores = {
                 "cor": tarefa.cor, "ingresso": str(tarefa.ingresso),
                 "duracao": str(tarefa.duracao), "periodo": str(tarefa.periodo),
@@ -518,7 +524,7 @@ class Aplicacao(tk.Tk):
         carregar_valores()
 
         def aplicar():
-            tarefa = self.simulador.tarefas_por_id[int(variavel_id.get())]
+            tarefa = self.simulador.tarefas_por_id[normalizar_id(variavel_id.get())]
             cor = CarregadorConfiguracao.normalizar_cor(campos["cor"].get())
             if cor is None:
                 messagebox.showerror("Erro", "Cor inválida. Use o formato #RRGGBB.", parent=janela)
@@ -553,7 +559,7 @@ class Aplicacao(tk.Tk):
                 messagebox.showerror(
                     "Erro", "Não é possível remover a última tarefa restante.", parent=janela)
                 return
-            id_selecionado = int(variavel_id.get())
+            id_selecionado = normalizar_id(variavel_id.get())
             if not messagebox.askyesno(
                     "Confirmar remoção",
                     f"Remover a Tarefa {id_selecionado}? Esta ação não pode ser desfeita.",
@@ -592,7 +598,7 @@ class Aplicacao(tk.Tk):
                  fg=COR_TEXTO_SECUNDARIO, font=FONTE_TITULO).pack(anchor="w", padx=18, pady=(18, 10))
         quadro = tk.Frame(janela, bg=COR_FUNDO_APP)
         quadro.pack(fill=tk.X, padx=18)
-        ids = sorted(self.simulador.tarefas_por_id)
+        ids = sorted(self.simulador.tarefas_por_id, key=chave_ordenacao_id)  # Projeto B: IDs mistos
         var_id = tk.StringVar(value=str(ids[0]))
         var_estado = tk.StringVar(value="pronta")
         tk.Label(quadro, text="Tarefa:", bg=COR_FUNDO_APP).grid(row=0, column=0, sticky="w", pady=6)
@@ -610,7 +616,7 @@ class Aplicacao(tk.Tk):
 
         def aplicar_estado():
             try:
-                self.simulador.alterar_estado_tarefa(int(var_id.get()), var_estado.get())
+                self.simulador.alterar_estado_tarefa(normalizar_id(var_id.get()), var_estado.get())
             except ValueError as erro:
                 messagebox.showerror("Alteração inválida", str(erro), parent=janela)
                 return
@@ -748,7 +754,7 @@ class Aplicacao(tk.Tk):
             'suspensa': 'Suspensa', 'concluida': 'Concluída',
         }
 
-        for tid in sorted(s.tarefas_por_id.keys()):
+        for tid in sorted(s.tarefas_por_id.keys(), key=chave_ordenacao_id):  # Projeto B: IDs mistos
             et = estado_tarefas[tid]
             estado_legivel = rotulos_estado.get(et['estado'], et['estado'])
             if et['estado'] == 'nao_chegou' and et['instancias_liberadas'] > 0:
@@ -781,7 +787,7 @@ class Aplicacao(tk.Tk):
         if s is None:
             return
 
-        ids_tarefas = sorted(s.tarefas_por_id.keys(), reverse=True)  # ID menor mais próximo da régua
+        ids_tarefas = sorted(s.tarefas_por_id.keys(), key=chave_ordenacao_id, reverse=True)  # ID menor mais próximo da régua (regra em tarefa.chave_ordenacao_id)
         n_tarefas = len(ids_tarefas)
         n_cpus = s.num_cpus
 

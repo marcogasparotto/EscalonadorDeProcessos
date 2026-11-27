@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Exportação nativa do Gantt em SVG (requisito 2.4): só concatenação de strings."""
 
+from tarefa import chave_ordenacao_id  # Projeto B: ordem dos IDs numéricos e de texto no eixo Y
 from constantes import (COR_CHEGADA, COR_CPU_DESLIGADA, COR_DEADLINE_MISS,
                         COR_FIM_QUANTUM, COR_PREEMPCAO, COR_SORTEIO, COR_TEXTO)
 
@@ -24,7 +25,8 @@ class ExportadorSVG:
         tick_final = simulador.historico[-1]['tick']
         duracao_total = max(1, tick_final - tick_inicial)
 
-        ids_tarefas = sorted(simulador.tarefas_por_id.keys(), reverse=True)  # ID menor embaixo
+        # Projeto B: chave_ordenacao_id permite misturar IDs numéricos e de texto (BS01) sem erro.
+        ids_tarefas = sorted(simulador.tarefas_por_id.keys(), key=chave_ordenacao_id, reverse=True)  # ID menor embaixo
         n_tarefas = len(ids_tarefas)
         n_cpus = simulador.num_cpus
 

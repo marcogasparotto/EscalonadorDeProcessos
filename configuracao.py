@@ -14,21 +14,27 @@ from constantes import MAX_CPUS, PALETA_CORES_PADRAO
 from escalonadores import ALGORITMOS_DE_ESCALONAMENTO
 # Importa o dicionário de algoritmos registrados (RM, EDF...). Usado para validar o nome do algoritmo lido no arquivo.
 
-from tarefa import Tarefa
-# Importa a classe Tarefa, que guarda os dados estáticos de cada tarefa lida.
+from tarefa import Tarefa, normalizar_id
+# Importa a classe Tarefa, que guarda os dados estáticos de cada tarefa lida,
+# e normalizar_id, que transforma o texto do ID em int (ex.: 3) ou texto em maiúsculas (ex.: 'BS01').
 
 
 class Configuracao:
     # Classe "de transporte": só guarda o resultado da leitura para entregar ao resto do programa.
     """Resultado de uma leitura: parâmetros gerais, tarefas e avisos."""
 
-    def __init__(self, algoritmo, quantum, num_cpus, tarefas, avisos):
+    def __init__(self, algoritmo, quantum, num_cpus, tarefas, avisos, aperiodicas=None):
         # Construtor: recebe os dados já validados e os armazena no objeto.
+        # 'aperiodicas' tem padrão None para não quebrar quem cria Configuracao com 5 argumentos.
         self.algoritmo = algoritmo    # nome do algoritmo, em maiúsculas (ex.: 'RM')
         self.quantum = quantum        # tamanho da fatia de CPU, inteiro maior que zero
         self.num_cpus = num_cpus      # quantidade de CPUs que a simulação vai usar
-        self.tarefas = tarefas        # lista de objetos Tarefa, já com cores resolvidas
-        self.avisos = avisos          # mensagens que não impedem a leitura (aperiódicas ignoradas, cores trocadas)
+        self.tarefas = tarefas        # tarefas PERIÓDICAS (inclui servidores BSxx/PSxx/...), já com cores resolvidas
+        self.avisos = avisos          # mensagens que não impedem a leitura (cores trocadas, esporádica ignorada...)
+        self.aperiodicas = aperiodicas or []
+        # Projeto B: tarefas aperiódicas (período 0) e esporádicas (período < 0).
+        # Ficam numa lista separada porque não entram na fila das periódicas:
+        # quem as executa são os servidores (req. B 1.1).
 
 
 class CarregadorConfiguracao:
@@ -40,10 +46,16 @@ class CarregadorConfiguracao:
 
     Tolerado (nunca é erro): maiúsculas/minúsculas, espaços, linhas em
     branco, ';' no fim da linha, BOM no início do arquivo e qualquer caminho.
-    Erros estruturais levantam ValueError com o motivo. Aperiódicas
-    (período 0) viram aviso e são ignoradas (req. 4.4). Cor repetida também
+    Erros estruturais levantam ValueError com o motivo. Cor repetida
     vira aviso: o arquivo segue o formato (req. 3.3.7), então troca-se a cor
     da tarefa repetida por uma livre em vez de recusar o arquivo.
+
+    Projeto B:
+      - ID pode ser número (1, 2...) ou texto (BS01, PS02...).
+      - período 0 (ou vazio/'-') = aperiódica; período < 0 = esporádica,
+        com os instantes de chegada em lista_eventos ("0,5,12").
+      - esporádica que viola o intervalo mínimo entre chegadas é IGNORADA
+        (só ela, com aviso dizendo o motivo; sugestão do professor no atendimento); o resto do arquivo carrega.
     """
     # A docstring descreve o contrato: o que é aceito, o que é erro e o que é só aviso.
 
@@ -122,6 +134,48 @@ class CarregadorConfiguracao:
         return sorted(eventos, key=lambda par: par[0])
         # Ordena pelos deslocamentos, para que os eventos sejam processados em ordem cronológica, independentemente da ordem escrita no arquivo.
 
+    @staticmethod
+    # Estático: a tela de nova tarefa (sessão 7) também vai poder usar esta função.
+    def parsear_chegadas(campo, intervalo_minimo, contexto="esporádica"):
+        """
+        Projeto B, req. 1.3: lê os instantes de chegada de uma esporádica,
+        "instante01,instante02,...", relativos ao ingresso. Devolve a lista
+        ordenada. Levanta ValueError se algum valor for inválido ou se duas
+        chegadas seguidas estiverem mais perto que o intervalo mínimo.
+        """
+        campo = campo.strip()
+        # Remove espaços das pontas.
+        if campo in ('', '-'):
+            # Sem nenhum instante: a esporádica nunca chegaria.
+            raise ValueError(f"{contexto}: nenhum instante de chegada em lista_eventos (use 0,5,12...).")
+        instantes = []
+        # Acumula os instantes já convertidos para inteiro.
+        for parte in campo.split(','):
+            # Ex.: "0, 5,12" vira ["0", " 5", "12"].
+            parte = parte.strip()
+            try:
+                instante = int(parte)
+                # Converte para inteiro; texto como "abc" ou "2:1" cai no except.
+                if instante < 0:
+                    # Instante relativo negativo seria antes do ingresso da tarefa.
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"{contexto}: instante de chegada inválido '{parte}'; use inteiros >= 0.")
+            instantes.append(instante)
+        instantes.sort()
+        # Ordena: o arquivo pode trazer "12,0,5" e a verificação abaixo precisa da ordem cronológica.
+        for anterior, seguinte in zip(instantes, instantes[1:]):
+            # zip com a lista deslocada de 1 forma os pares de chegadas consecutivas:
+            # [0, 5, 12] -> (0, 5) e (5, 12).
+            if seguinte - anterior < intervalo_minimo:
+                # Distância menor que |período|: viola a definição de esporádica.
+                raise ValueError(
+                    f"{contexto}: as chegadas {anterior} e {seguinte} estão a "
+                    f"{seguinte - anterior} tick(s) uma da outra, mas o intervalo "
+                    f"mínimo (|período|) é {intervalo_minimo}.")
+        return instantes
+        # Lista ordenada e verificada.
+
     def carregar(self, caminho):
         """Lê o arquivo e devolve uma Configuracao (ou levanta ValueError)."""
         caminho = os.path.abspath(os.path.expanduser(caminho.strip()))
@@ -149,12 +203,22 @@ class CarregadorConfiguracao:
         # Lista onde serão acumuladas as mensagens não fatais.
         algoritmo, quantum, num_cpus = self._ler_cabecalho(linhas[0])
         # A primeira linha do arquivo é o cabeçalho. A função devolve os três valores já validados.
-        tarefas = self._ler_tarefas(linhas[1:], avisos)
-        # Todas as demais linhas são tarefas. Os avisos gerados ao ler as tarefas são preenchidos dentro da própria lista 'avisos'.
+        tarefas, aperiodicas = self._ler_tarefas(linhas[1:], avisos)
+        # Todas as demais linhas são tarefas. Voltam separadas: periódicas (e servidores) de um lado,
+        # aperiódicas e esporádicas do outro. Os avisos são preenchidos dentro da própria lista 'avisos'.
         if not tarefas:
-            # Se nenhuma tarefa foi aceita (todas aperiódicas, por exemplo), não há o que simular.
-            raise ValueError("Nenhuma tarefa periódica válida foi encontrada no arquivo.")
-        return Configuracao(algoritmo, quantum, num_cpus, tarefas, avisos)
+            # Sem nenhuma periódica não há o que simular: aperiódicas sozinhas
+            # precisam de um servidor, e servidor é declarado como tarefa periódica.
+            raise ValueError("Nenhuma tarefa periódica (ou servidor) válida foi encontrada no arquivo.")
+        if aperiodicas:
+            # TEMPORÁRIO (sessão 1 do Projeto B): as aperiódicas/esporádicas já são lidas e
+            # verificadas, mas o simulador ainda não as executa (isso vem com os servidores).
+            # O aviso deixa isso claro para o usuário em vez de elas sumirem em silêncio.
+            descricao = ', '.join(f"{t.id} ({'aperiódica' if t.tipo == 'aperiodica' else 'esporádica'})"
+                                  for t in aperiodicas)
+            avisos.append(f"Tarefas lidas e aceitas: {descricao}. Elas ainda não são executadas "
+                          "nesta versão: a execução pelos servidores está em desenvolvimento.")
+        return Configuracao(algoritmo, quantum, num_cpus, tarefas, avisos, aperiodicas)
         # Empacota tudo em um objeto Configuracao e devolve.
 
     # ------------------------------------------------------------------
@@ -213,7 +277,9 @@ class CarregadorConfiguracao:
 
     def _ler_tarefas(self, linhas, avisos):
         tarefas = []
-        # Lista que vai receber os objetos Tarefa aceitos.
+        # Lista que vai receber as tarefas periódicas aceitas (servidores incluídos).
+        aperiodicas = []
+        # Projeto B: lista das aperiódicas e esporádicas aceitas.
         ids_vistos = set()
         # Conjunto com os IDs já lidos, para detectar IDs repetidos em tempo constante.
 
@@ -240,13 +306,13 @@ class CarregadorConfiguracao:
             # Desempacota os sete campos em variáveis com nomes descritivos. Os valores ainda são texto.
 
             try:
-                id_tarefa = int(id_str)
-                # Converte o ID para inteiro.
-            except ValueError:
-                # Se não for número, o ID é inválido.
-                raise ValueError(f"Linha {numero_linha}: ID inválido ('{id_str}').")
+                id_tarefa = normalizar_id(id_str)
+                # Projeto B: número vira int ("3" -> 3); texto vira maiúsculas ("bs01" -> "BS01").
+            except ValueError as erro_id:
+                # Vazio ou com caracteres proibidos (ex.: "T-1"): o ID é inválido.
+                raise ValueError(f"Linha {numero_linha}: ID inválido ('{id_str}'): {erro_id}.")
             if id_tarefa in ids_vistos:
-                # Se o ID já apareceu em uma tarefa anterior periódica, é duplicado.
+                # Se o ID já apareceu em uma tarefa anterior (de qualquer tipo), é duplicado.
                 raise ValueError(f"Linha {numero_linha}: ID {id_tarefa} duplicado.")
 
             cor = self.normalizar_cor(cor_str)
@@ -276,21 +342,15 @@ class CarregadorConfiguracao:
 
             periodo_limpo = periodo_str.strip()
             # Remove espaços do campo período (já sem espaços por causa do strip anterior, mas deixa explícito).
-            if periodo_limpo in ('', '0', '-'):
-                # Três formas de indicar que a tarefa é aperiódica: campo vazio, '0' ou '-'.
-                avisos.append(
-                    f"Tarefa {id_tarefa} é aperiódica (sem período definido). O simulador "
-                    "não oferece suporte a tarefas aperiódicas; ela foi ignorada."
-                )
-                # Registra um aviso, sem interromper a leitura.
-                continue
-                # Pula para a próxima linha. Essa tarefa não entra na lista e não recebe ID em ids_vistos (observação 3).
+            if periodo_limpo in ('', '-'):
+                # Campo vazio ou '-' continuam valendo como "sem período" (aperiódica), como no Projeto A.
+                periodo_limpo = '0'
             try:
                 periodo = int(periodo_limpo)
-                # Período: intervalo entre liberações.
-                if periodo <= 0:
-                    raise ValueError
+                # Projeto B: o sinal decide o tipo. > 0 periódica, 0 aperiódica, < 0 esporádica.
+                # Por isso aqui não há mais teste de "periodo <= 0": todo inteiro é válido.
             except ValueError:
+                # Só falha se não for número (ex.: "abc").
                 raise ValueError(f"Linha {numero_linha}: período inválido ('{periodo_str}').")
 
             try:
@@ -300,6 +360,27 @@ class CarregadorConfiguracao:
                     raise ValueError
             except ValueError:
                 raise ValueError(f"Linha {numero_linha}: prazo inválido ('{prazo_str}').")
+
+            if periodo < 0:
+                # ---- Projeto B: tarefa esporádica ----
+                # Aqui lista_eventos NÃO é bloqueio: são os instantes de chegada (req. B 1.3).
+                try:
+                    chegadas = self.parsear_chegadas(
+                        eventos_str, abs(periodo),
+                        f"Linha {numero_linha}, tarefa {id_tarefa} (esporádica)")
+                    # abs(periodo) é o intervalo mínimo entre duas chegadas seguidas.
+                except ValueError as erro_chegadas:
+                    # Intervalo mínimo violado ou instante inválido: ignora SÓ esta tarefa (sugestão do professor),
+                    # com o motivo. As outras linhas do arquivo continuam valendo.
+                    avisos.append(f"{erro_chegadas} A tarefa foi ignorada.")
+                    continue
+                    # Pula para a próxima linha sem registrar o ID.
+                aperiodicas.append(Tarefa(id_tarefa, cor, ingresso, duracao, periodo, prazo, [], chegadas))
+                # Esporádica aceita: período negativo guardado como veio, chegadas já verificadas.
+                ids_vistos.add(id_tarefa)
+                # Marca o ID como usado.
+                continue
+                # A esporádica não passa pela leitura de eventos de bloqueio abaixo.
 
             try:
                 eventos = self.parsear_eventos(eventos_str, f"Linha {numero_linha}, tarefa {id_tarefa}")
@@ -314,15 +395,22 @@ class CarregadorConfiguracao:
                 eventos = []
                 # Zera os eventos e segue com a tarefa.
 
-            tarefas.append(Tarefa(id_tarefa, cor, ingresso, duracao, periodo, prazo, eventos))
-            # Cria o objeto Tarefa com os valores validados e adiciona à lista.
+            tarefa = Tarefa(id_tarefa, cor, ingresso, duracao, periodo, prazo, eventos)
+            # Cria o objeto Tarefa com os valores validados.
+            if periodo == 0:
+                # Projeto B: aperiódica (ativada uma vez, no ingresso). Vai para a lista própria.
+                aperiodicas.append(tarefa)
+            else:
+                # Periódica comum ou servidor (BSxx, PSxx, DSxx, SSxx): segue para o simulador como antes.
+                tarefas.append(tarefa)
             ids_vistos.add(id_tarefa)
             # Marca o ID como usado, para detectar duplicatas nas próximas linhas.
 
-        self._resolver_cores_repetidas(tarefas, avisos)
-        # Depois de ler todas as tarefas, verifica cores repetidas e troca as que colidem. Precisa ser feito no fim, porque só então se conhece todas as cores.
-        return tarefas
-        # Devolve a lista de tarefas aceitas.
+        self._resolver_cores_repetidas(tarefas + aperiodicas, avisos)
+        # Depois de ler todas as tarefas, verifica cores repetidas e troca as que colidem. Precisa ser feito no fim,
+        # porque só então se conhece todas as cores. Aperiódicas entram juntas: cada tarefa precisa de cor própria no Gantt.
+        return tarefas, aperiodicas
+        # Devolve as duas listas: periódicas (e servidores) e aperiódicas/esporádicas.
 
     @staticmethod
     # Método estático: não usa 'self'.
