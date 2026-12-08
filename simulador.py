@@ -477,7 +477,46 @@ class Simulador:
                     # existe enquanto houver simulação.
                     eventos.append({'tipo': 'recarga', 'tarefa': sid, 'job': None})
                     # Evento para o Gantt sinalizar a entrada/recarga do servidor (D1, sessão 7).
+            else:
+                # Sporadic Server (p. 53-56): não recarrega no início do período. Repõe, no
+                # tempo de preenchimento RT, exatamente o que gastou no intervalo ativo.
+                vencidas = [(rt, qtd) for (rt, qtd) in estado['recargas'] if rt <= tick]
+                # Reposições cujo instante já chegou. A primeira é (ingresso, C): começa cheio.
+                if vencidas:
+                    estado['recargas'] = [(rt, qtd) for (rt, qtd) in estado['recargas'] if rt > tick]
+                    # Tira da lista as que vão ser aplicadas agora.
+                    reposto = sum(qtd for _rt, qtd in vencidas)
+                    estado['capacidade'] = min(tarefa.duracao, estado['capacidade'] + reposto)
+                    # Soma a reposição, sem passar de C.
+                    eventos.append({'tipo': 'recarga', 'tarefa': sid, 'job': None})
         return eventos
+
+    def _atualizar_intervalos_ss(self, escolhas_srv):
+        """Sporadic Server: abre e fecha o intervalo ativo e agenda a reposição (sessão 4).
+
+        Simplificação declarada (plano, "se atrasar"): o intervalo ativo começa quando o SS
+        tem capacidade e uma aperiódica para executar, e termina quando a fila dele esvazia
+        ou a capacidade acaba. Nesse fim, agenda RT = início do intervalo + P, repondo o que
+        foi consumido. Na figura 2.17 o resultado é o mesmo da definição do livro."""
+        servidores_com_trabalho = set(escolhas_srv.values())
+        # Servidores que, neste tick, têm um job aperiódico para executar.
+        for sid in self._ids_servidores_com_capacidade():
+            tarefa = self.tarefas_por_id[sid]
+            if tarefa.servidor != 'SS':
+                continue
+            estado = self.servidores[sid]
+            ativo = sid in servidores_com_trabalho
+            if ativo and estado['inicio_ativo'] is None:
+                estado['inicio_ativo'] = self.tick
+                # Começa um intervalo ativo. Ex.: C chega em 9 -> início 9 -> RT = 9 + P.
+            elif not ativo and estado['inicio_ativo'] is not None:
+                if estado['consumido_ativo'] > 0:
+                    estado['recargas'].append((estado['inicio_ativo'] + tarefa.periodo,
+                                               estado['consumido_ativo']))
+                    # Agenda a reposição: no instante RT, devolve o que foi gasto no intervalo.
+                estado['inicio_ativo'] = None
+                estado['consumido_ativo'] = 0
+                # Fecha o intervalo.
 
     def _prioridade_primaria(self, jid):
         """Prioridade dada pelo algoritmo escolhido (menor = mais prioritário).
@@ -799,6 +838,9 @@ class Simulador:
                 job.fim_fila_desde = None
                 # Sai da marcação de fim de fila. Não há troca de contexto, pois não houve interrupção.
 
+        self._atualizar_intervalos_ss(escolhas_srv)
+        # Projeto B, sessão 4: intervalo ativo e reposição do Sporadic Server.
+
         self._sincronizar_tcbs()
         # Atualiza os TCBs com o resultado do escalonamento.
         return eventos
@@ -834,6 +876,8 @@ class Simulador:
                 if cpu.get('servidor') in self.servidores:
                     self.servidores[cpu['servidor']]['capacidade'] -= 1
                     # Projeto B: PS, DS e SS gastam 1 de capacidade por tick executado.
+                    self.servidores[cpu['servidor']]['consumido_ativo'] += 1
+                    # Só o SS usa esta conta: é o quanto repor no fim do intervalo ativo.
                 if cpu.get('servidor') is not None:
                     blocos.append((cpu['servidor'], None, inicio, fim, 'servidor'))
                     # Projeto B: a aperiódica rodou por meio de um servidor. A linha do servidor também

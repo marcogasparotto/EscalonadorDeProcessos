@@ -23,7 +23,7 @@
 6. **Sessão 3, PS e DS (p. 50–53), feito em 08/12:**
    - **PS:** no início de cada período a capacidade volta a C. Se não houver aperiódica pendente nesse instante, a capacidade se perde até o próximo período. Teste `teste_17_polling`, figura 2.15.
    - **DS:** guarda a capacidade durante todo o período e atende na hora quem chegar. A capacidade volta a C no início de cada período. Teste `teste_18_deferrable`, figura 2.16.
-7. **Sessão 4, SS (p. 53–56):** guarda a capacidade como o DS, mas não a restaura no início do período. O que for gasto é reposto em RT = início do intervalo ativo + P. Intervalo ativo é o trecho em que roda uma tarefa de prioridade igual ou maior que a do servidor. A quantidade reposta é igual à consumida nesse intervalo. Teste `teste_19_sporadic` (figura 2.17) e `teste_20_varios_servidores` (A6).
+7. **Sessão 4, SS (p. 53–56), feito em 08/12 (reposição simplificada, ver doc 19):** guarda a capacidade como o DS, mas não a restaura no início do período. O que for gasto é reposto em RT = início do intervalo ativo + P. Intervalo ativo é o trecho em que roda uma tarefa de prioridade igual ou maior que a do servidor. A quantidade reposta é igual à consumida nesse intervalo. Teste `teste_19_sporadic` (figura 2.17) e `teste_20_varios_servidores` (A6).
 8. **Sessão 5, escalonabilidade (cap. 2.4 e 2.8):** testes de utilização no carregamento e na tela de nova tarefa, com a mensagem no formato do professor (A3).
    - RM, periódicas: limite de Liu-Layland `n(2^(1/n) − 1)`.
    - PS e SS: entram na conta como uma periódica comum (C/P), que é o que o capítulo diz para os dois.

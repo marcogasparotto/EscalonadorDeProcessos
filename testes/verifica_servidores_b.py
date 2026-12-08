@@ -144,6 +144,42 @@ def rodar():
     ok = linha == esperado and perdas == 0
     r.append(("teste_18 figura 2.16 (DS)", ok, f"CPU0 {linha} (esperado {esperado}); perdas {perdas}"))
 
+    # 8) Figura 2.17 (Sporadic Server, sessão 4), com todos os tempos multiplicados por 2
+    #    para ficarem inteiros: A (2, 10), B (12, 28), SS01 (C=5, P=20), C chega em 9 e D em 16
+    #    (no livro: 1 e 5, 6 e 14, 2,5 e 10, 4,5 e 8).
+    #    C começa em 9 (preempta B), é interrompida por A em 10 e termina em 13. Intervalo ativo
+    #    começou em 9 -> repõe 2 em 9 + 20 = 29 (no livro, 14,5). D roda em 16-17 -> repõe 2 em 36
+    #    (no livro, 18). Capacidade: 5 -> 3 -> 1 -> 3 (t=29) -> 5 (t=36).
+    _c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_19_sporadic.cfg'))
+    linha = _linha_cpu(sim, 0, 20)
+    esperado = 'AABBBBBBBCAACBBBDDBB'
+    cap = {h['tick']: h['servidores']['SS01']['capacidade'] for h in sim.historico}
+    capacidades = [cap[t] for t in (9, 13, 18, 29, 36)]
+    ok = linha == esperado and capacidades == [5, 3, 1, 3, 5]
+    r.append(("teste_19 figura 2.17 (SS)", ok,
+              f"CPU0 {linha} (esperado {esperado}); capacidade em 9/13/18/29/36: {capacidades}"))
+
+    # 9) Vários servidores juntos (anotação A6 do professor): BS, PS, DS e SS, 2 CPUs,
+    #    disputando a mesma fila de aperiódicas (inclui uma esporádica com 3 chegadas).
+    #    Regras conferidas: cada job aperiódico termina e tem um único dono; nenhum servidor
+    #    usa duas CPUs no mesmo tick (D9); os quatro tipos executam algo; nenhuma periódica perde prazo.
+    _c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_20_varios_servidores.cfg'))
+    blocos, _ = sim.obter_todos_os_blocos()
+    por_tick = {}
+    for (t, _cpu, ini, _f, estado) in blocos:
+        if estado == 'servidor':
+            por_tick.setdefault(ini, []).append(t)
+    um_por_tick = all(len(v) == len(set(v)) for v in por_tick.values())
+    aperiodicos = [j for j in sim.jobs.values() if sim.tarefas_por_id[j.tarefa].tipo != 'periodica']
+    todos_terminaram = all(j.conclusao is not None and j.servidor for j in aperiodicos)
+    tipos = {str(sid)[:2] for v in por_tick.values() for sid in v}
+    perdas = sum(1 for j in sim.jobs.values() if j.deadline_perdido and j not in aperiodicos)
+    ok = um_por_tick and todos_terminaram and tipos == {'BS', 'PS', 'DS', 'SS'} and perdas == 0
+    donos = sorted((str(j.tarefa), j.numero, j.servidor) for j in aperiodicos)
+    r.append(("teste_20 vários servidores", ok,
+              f"{len(aperiodicos)} jobs aperiódicos, donos {donos}; tipos que executaram {sorted(tipos)}; "
+              f"perdas periódicas {perdas}"))
+
     return r
 
 

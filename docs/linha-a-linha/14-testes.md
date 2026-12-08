@@ -39,6 +39,8 @@ EDF;1;1                 <- algoritmo;quantum;CPUs
 | teste_16_background | RM;2;1 | Projeto B: figura 2.14 do capítulo. A (4, 10), B (8, 20), aperiódicas C (chega 5) e D (chega 12), BS01. C e D só rodam em 16 e 17. | CPU0 `AAAABBBBBBAAAABBCD..`, 0 perdidos |
 | teste_17_polling | RM;2;1 | Projeto B: figura 2.15. Mesmo conjunto com PS01 (C=1, P=5). C roda em 5; D chega em 12 e espera até 15. | CPU0 `AAAABCBBBBAAAABDBB..` |
 | teste_18_deferrable | RM;2;1 | Projeto B: figura 2.16. Mesmo conjunto com DS01. D roda em 12. | CPU0 `AAAABCBBBBAADAABBB..` |
+| teste_19_sporadic | RM;1;1 | Projeto B: figura 2.17 com tempos ×2. SS01 (C=5, P=20); reposições em 29 e 36. | CPU0 `AABBBBBBBCAACBBBDDBB` |
+| teste_20_varios_servidores | RM;1;2 | Projeto B: BS, PS, DS e SS juntos na mesma fila, com uma esporádica de 3 chegadas. | todos os jobs com um único dono, 0 perdidos |
 
 ## Roteiro sugerido para a demonstração
 

@@ -54,3 +54,4 @@ Arquivos: 01–05 o núcleo · 6–9 o que ele usa · 10–12 a interface · 13 
 | [16](16-projeto-b-ids-e-aperiodicas.md) | Projeto B · IDs de texto, aperiódicas e esporádicas (sessão 1) |
 | [17](17-projeto-b-fila-e-background.md) | Projeto B · fila de aperiódicas e Background Server (sessão 2) |
 | [18](18-projeto-b-polling-e-deferrable.md) | Projeto B · Polling Server e Deferrable Server (sessão 3) |
+| [19](19-projeto-b-sporadic-e-varios.md) | Projeto B · Sporadic Server e vários servidores (sessão 4) |
