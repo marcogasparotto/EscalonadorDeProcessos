@@ -37,6 +37,8 @@ EDF;1;1                 <- algoritmo;quantum;CPUs
 | teste_14_aperiodicas_esporadicas | RM;2;1 | Projeto B: aperiódica (período 0) e esporádicas (período < 0, chegadas em lista_eventos). | só leitura (sessão 1) |
 | teste_15_esporadica_invalida | RM;2;1 | Projeto B: esporádicas recusadas (intervalo mínimo violado, sem chegadas, valor inválido). | só leitura (sessão 1) |
 | teste_16_background | RM;2;1 | Projeto B: figura 2.14 do capítulo. A (4, 10), B (8, 20), aperiódicas C (chega 5) e D (chega 12), BS01. C e D só rodam em 16 e 17. | CPU0 `AAAABBBBBBAAAABBCD..`, 0 perdidos |
+| teste_17_polling | RM;2;1 | Projeto B: figura 2.15. Mesmo conjunto com PS01 (C=1, P=5). C roda em 5; D chega em 12 e espera até 15. | CPU0 `AAAABCBBBBAAAABDBB..` |
+| teste_18_deferrable | RM;2;1 | Projeto B: figura 2.16. Mesmo conjunto com DS01. D roda em 12. | CPU0 `AAAABCBBBBAADAABBB..` |
 
 ## Roteiro sugerido para a demonstração
 

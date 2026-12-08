@@ -1,5 +1,5 @@
 """
-Projeto B, sessão 2: verifica a fila de aperiódicas (FIFO) e o Background Server.
+Projeto B, sessões 2 a 4: verifica a fila de aperiódicas (FIFO) e os servidores BS, PS, DS e SS.
 É chamado por testes/rodar_todos.py, mas também roda sozinho:
     /opt/homebrew/bin/python3.13 testes/verifica_servidores_b.py
 """
@@ -123,6 +123,26 @@ def rodar():
         os.remove(caminho)
     r.append(("fila FIFO, 1 job por BS", ok1 and ok2,
               f"1 BS: fim {fim}; 2 BS: fim {fim2}, donos {donos}"))
+
+    # 6) Figura 2.15 (Polling Server, sessão 3). PS01 com C=1 e P=5, prioridade mais alta (RM).
+    #    t=0: sem aperiódica, o PS perde a capacidade. t=5: C chega junto com o período e roda já.
+    #    t=10: de novo sem pendência, perde. D chega em 12 e só roda em 15.
+    #    Arredondamento: D tem 0,5 de duração no livro; aqui 1.
+    _c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_17_polling.cfg'))
+    linha = _linha_cpu(sim, 0, 20)
+    esperado = 'AAAABCBBBBAAAABDBB..'
+    cap0 = sim.historico[0]['servidores']['PS01']['capacidade']
+    ok = linha == esperado and cap0 == 0
+    r.append(("teste_17 figura 2.15 (PS)", ok, f"CPU0 {linha} (esperado {esperado}); capacidade em t=0: {cap0}"))
+
+    # 7) Figura 2.16 (Deferrable Server, sessão 3). Mesmo conjunto com DS01: a capacidade é
+    #    guardada durante o período, então D é atendida assim que chega, em t=12.
+    _c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_18_deferrable.cfg'))
+    linha = _linha_cpu(sim, 0, 20)
+    esperado = 'AAAABCBBBBAADAABBB..'
+    perdas = sum(1 for j in sim.jobs.values() if j.deadline_perdido)
+    ok = linha == esperado and perdas == 0
+    r.append(("teste_18 figura 2.16 (DS)", ok, f"CPU0 {linha} (esperado {esperado}); perdas {perdas}"))
 
     return r
 

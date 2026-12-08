@@ -20,6 +20,9 @@ from job import Job
 # Importa a classe Job: uma ativação periódica de uma tarefa, com seu próprio estado e métricas.
 from tarefa import chave_ordenacao_id
 # Projeto B: ordena IDs numéricos e de texto juntos (1, 2, BS01...). sorted() puro daria TypeError ao comparar int com str.
+from types import SimpleNamespace
+# Biblioteca padrão. Projeto B, sessão 3: cria um "job de mentira" só com o prazo do servidor,
+# para perguntar ao algoritmo registrado (RM, EDF...) qual é a prioridade do servidor.
 
 
 class Simulador:
@@ -66,6 +69,9 @@ class Simulador:
         # Posição atual dentro do histórico (qual tick está sendo exibido).
         self.finalizado = False
         # Indica que todas as tarefas já completaram suas 10 ativações.
+        self.servidores = {}
+        # Projeto B: estado dinâmico de cada servidor com capacidade (PS, DS e SS), por id.
+        # Ex.: {'PS01': {'capacidade': 1, 'inicio_periodo': 5, 'proximo_inicio': 10, ...}}.
 
     def _novo_tcb(self):
         # Cria o TCB (estado agregado) de uma tarefa, com todos os campos zerados ou vazios.
@@ -101,11 +107,11 @@ class Simulador:
 
     def total_ativacoes(self, tarefa):
         """Quantos jobs a tarefa libera na simulação inteira."""
-        if tarefa.servidor == 'BS':
-            # O Background Server não tem jobs próprios: ele só executa jobs da fila de aperiódicas.
+        if tarefa.servidor:
+            # Servidores (BS, PS, DS, SS) não têm jobs próprios: eles só executam jobs da fila de aperiódicas.
             return 0
         if tarefa.tipo == 'periodica':
-            # Periódica (e, por enquanto, PS/DS/SS): o limite de 10 do Projeto A (req. 4.4).
+            # Periódica: o limite de 10 do Projeto A (req. 4.4).
             return ATIVACOES_POR_TAREFA
         return len(self.instantes_de_chegada(tarefa))
         # Aperiódica: 1. Esporádica: uma por chegada listada.
@@ -115,12 +121,50 @@ class Simulador:
         return sorted((t.id for t in self.definicoes if t.servidor == 'BS'),
                       key=chave_ordenacao_id)
 
-    def _aperiodicas_executaveis(self):
-        """Diz se alguém vai executar as aperiódicas nesta versão.
+    def _ids_servidores_com_capacidade(self):
+        """IDs dos servidores que têm capacidade (PS, DS e SS), em ordem de ID."""
+        return sorted((t.id for t in self.definicoes if t.servidor in ('PS', 'DS', 'SS')),
+                      key=chave_ordenacao_id)
 
-        Sessão 2: só o BS executa aperiódicas. Sem BS, elas nunca rodam (aviso D5),
-        e o fim da simulação não pode esperar por elas, senão nunca terminaria."""
-        return bool(self._ids_background())
+    def _aperiodicas_executaveis(self):
+        """Diz se existe algum servidor para executar as aperiódicas.
+
+        Sem nenhum servidor, elas nunca rodam (aviso D5), e o fim da simulação
+        não pode esperar por elas, senão nunca terminaria."""
+        return any(t.servidor for t in self.definicoes)
+
+    @staticmethod
+    def _novo_estado_servidor(tarefa):
+        """Estado inicial de um servidor com capacidade (sessões 3 e 4).
+
+        capacidade      -> quanto o servidor ainda pode executar (C no máximo).
+        inicio_periodo  -> PS/DS: início do período atual (dá o prazo no EDF).
+        proximo_inicio  -> PS/DS: tick em que a capacidade volta a C.
+        inicio_ativo    -> SS: início do intervalo ativo atual (None = inativo).
+        consumido_ativo -> SS: quanto foi gasto neste intervalo ativo.
+        recargas        -> SS: lista de (tick, quantidade) a repor. Começa cheio no ingresso."""
+        return {
+            'capacidade': 0, 'inicio_periodo': None, 'proximo_inicio': tarefa.ingresso,
+            'inicio_ativo': None, 'consumido_ativo': 0,
+            'recargas': [(tarefa.ingresso, tarefa.duracao)] if tarefa.servidor == 'SS' else [],
+        }
+
+    def _prioridade_servidor(self, sid):
+        """Prioridade do servidor pelo mesmo algoritmo das periódicas (decisão D8).
+
+        RM: pelo período do servidor. EDF: prazo = início do período atual + P
+        (no SS, início do intervalo ativo + P, que é o instante da reposição)."""
+        tarefa = self.tarefas_por_id[sid]
+        estado = self.servidores[sid]
+        inicio = estado['inicio_ativo'] if tarefa.servidor == 'SS' else estado['inicio_periodo']
+        # Início que vale para o prazo deste servidor.
+        if inicio is None:
+            inicio = self.tick
+            # Ainda sem período/intervalo: conta a partir de agora.
+        job_do_servidor = SimpleNamespace(prazo_abs=inicio + tarefa.periodo)
+        # "Job de mentira": só tem o prazo absoluto, que é o que o EDF consulta.
+        return ALGORITMOS_DE_ESCALONAMENTO[self.algoritmo]['funcao'](tarefa, job_do_servidor)
+        # Mesmo registro plugável das periódicas (req. 4.2): RM devolve o período, EDF o prazo.
 
     def reiniciar(self):
         """Reinicia o relógio, TCBs, jobs, CPUs, histórico e sorteios."""
@@ -142,6 +186,9 @@ class Simulador:
         # Apaga o histórico anterior.
         self.rng = random.Random(self.semente)
         # Recria o gerador com a mesma semente, para que o sorteio seja idêntico a cada execução.
+        self.servidores = {t.id: self._novo_estado_servidor(t) for t in self.definicoes
+                           if t.servidor in ('PS', 'DS', 'SS')}
+        # Projeto B: estado inicial de cada PS, DS e SS (capacidade, período, recargas).
         eventos = self._processar_tick(self.tick)
         # Processa o primeiro tick: libera as tarefas que chegam nele e registra os eventos gerados.
         eventos += self._escalonar()
@@ -181,16 +228,27 @@ class Simulador:
             et['concluidas'] = sum(1 for j in self.jobs.values()
                                    if j.tarefa == t.id and j.estado == 'concluido')
             # Conta quantas ativações desta tarefa já terminaram.
-            if t.servidor == 'BS':
-                # Projeto B: o BS não tem jobs. O TCB dele mostra se está usando alguma CPU agora.
-                cpu_do_bs = next((i for i, c in enumerate(self.cpus)
-                                  if c.get('servidor') == t.id), None)
-                # Índice da CPU onde o BS executa uma aperiódica, ou None se ele está parado.
+            if t.servidor:
+                # Projeto B: servidor não tem jobs. O TCB dele mostra se está usando alguma CPU agora.
+                cpu_do_srv = next((i for i, c in enumerate(self.cpus)
+                                   if c.get('servidor') == t.id), None)
+                # Índice da CPU onde o servidor executa uma aperiódica, ou None se ele está parado.
+                capacidade = self.servidores.get(t.id, {}).get('capacidade', 0)
+                # PS/DS/SS: capacidade que sobra (mostrada na coluna "Restante"). BS: 0, não tem.
+                esperando = any(j.servidor == t.id and j.estado == 'pronta' for j in self.jobs.values())
+                # Há um job aperiódico deste servidor esperando CPU?
+                if cpu_do_srv is not None:
+                    estado = 'executando'
+                elif esperando and (capacidade > 0 or t.servidor == 'BS'):
+                    estado = 'pronta'
+                    # Tem trabalho e capacidade, mas uma tarefa mais prioritária está na CPU.
+                else:
+                    estado = 'ocioso'
+                    # Sem aperiódica para executar, ou sem capacidade até a próxima recarga.
                 et.update({
-                    'liberacao_atual': None, 'prazo_abs_atual': None, 'restante_atual': 0,
-                    'estado': 'executando' if cpu_do_bs is not None else 'ocioso',
-                    # 'ocioso' = sem aperiódica para executar ou sem CPU sobrando das periódicas.
-                    'cpu': cpu_do_bs, 'execucao_continua_desde': None,
+                    'liberacao_atual': None, 'prazo_abs_atual': None, 'restante_atual': capacidade,
+                    'estado': estado,
+                    'cpu': cpu_do_srv, 'execucao_continua_desde': None,
                     'eventos_pendentes': [], 'bloqueio_fim': None, 'deadline_perdido': False,
                 })
                 continue
@@ -357,8 +415,9 @@ class Simulador:
             # Para cada tarefa, verifica se é hora de liberar nova ativação.
             et = self.estado_tarefas[t.id]
             # TCB da tarefa.
-            if t.servidor == 'BS':
-                # Projeto B: o Background Server não libera jobs próprios (não tem capacidade, D6).
+            if t.servidor:
+                # Projeto B: servidores não liberam jobs próprios. O BS não tem capacidade (D6);
+                # PS, DS e SS têm capacidade, tratada logo abaixo em _recarregar_servidores.
                 continue
             if t.tipo != 'periodica':
                 # Projeto B: aperiódica ou esporádica. Libera um job em cada instante de chegada.
@@ -389,10 +448,36 @@ class Simulador:
                 eventos.append({'tipo': 'chegada', 'tarefa': t.id, 'job': jid})
                 # Registra a chegada.
 
+        eventos += self._recarregar_servidores(tick)
+        # Projeto B: devolve capacidade aos servidores PS, DS (início de período) e SS (reposição).
+        # Vem depois das chegadas: o PS precisa saber se há aperiódica pendente no início do período.
+
         self._sincronizar_tcbs()
         # Atualiza os TCBs agregados, já que jobs podem ter mudado de estado.
         return eventos
         # Devolve a lista de eventos deste tick.
+
+    def _recarregar_servidores(self, tick):
+        """Projeto B: recarga da capacidade (cap. 2.8).
+
+        PS e DS: no início de cada período (ingresso + k*P) a capacidade volta a C.
+        SS: repõe o que gastou, no tempo de preenchimento RT (sessão 4)."""
+        eventos = []
+        for sid in self._ids_servidores_com_capacidade():
+            tarefa = self.tarefas_por_id[sid]
+            estado = self.servidores[sid]
+            if tarefa.servidor in ('PS', 'DS'):
+                if tick >= estado['proximo_inicio']:
+                    # Começou um período novo do servidor.
+                    estado['capacidade'] = tarefa.duracao
+                    # Capacidade cheia: C = duração da linha do servidor.
+                    estado['inicio_periodo'] = estado['proximo_inicio']
+                    estado['proximo_inicio'] += tarefa.periodo
+                    # O próximo período começa P ticks depois. Não há limite de 10: o servidor
+                    # existe enquanto houver simulação.
+                    eventos.append({'tipo': 'recarga', 'tarefa': sid, 'job': None})
+                    # Evento para o Gantt sinalizar a entrada/recarga do servidor (D1, sessão 7).
+        return eventos
 
     def _prioridade_primaria(self, jid):
         """Prioridade dada pelo algoritmo escolhido (menor = mais prioritário).
@@ -401,6 +486,10 @@ class Simulador:
         a valer sem alterar o núcleo da simulação."""
         job = self.jobs[jid]
         # Job cuja prioridade será calculada.
+        if job.servidor in self.servidores:
+            # Projeto B: aperiódica executada por PS/DS/SS roda na prioridade do SERVIDOR,
+            # não na dela (cap. 2.8: "atendidas no nível de prioridade da tarefa servidora").
+            return self._prioridade_servidor(job.servidor)
         tarefa = self.tarefas_por_id[job.tarefa]
         # Tarefa dona do job (o algoritmo pode precisar do período ou do prazo relativo dela).
         return ALGORITMOS_DE_ESCALONAMENTO[self.algoritmo]['funcao'](tarefa, job)
@@ -500,6 +589,44 @@ class Simulador:
         # Ordena por tick de chegada; depois pelo ID (C antes de D); depois pela ordem da ativação.
         return fila
 
+    def _candidatos_servidores(self, mais_antigo):
+        """PS, DS e SS: cada servidor com capacidade escolhe o job aperiódico que executaria agora.
+
+        Devolve (escolhas, novos):
+          escolhas -> {id do job: id do servidor}; esses jobs disputam a CPU com as
+                      periódicas, na prioridade do servidor;
+          novos    -> jobs que ainda não tinham dono. Se não ganharem a CPU nesta rodada,
+                      voltam a ficar sem dono (outro servidor pode pegá-los)."""
+        fila = self._fila_aperiodicas(mais_antigo)
+        # Fila FIFO global (a mesma do BS).
+        escolhas, novos = {}, set()
+        ordem = sorted(self._ids_servidores_com_capacidade(),
+                       key=lambda sid: (self._prioridade_servidor(sid), chave_ordenacao_id(sid)))
+        # O servidor mais prioritário escolhe primeiro, para pegar o início da fila.
+        for sid in ordem:
+            estado = self.servidores[sid]
+            if estado['capacidade'] <= 0:
+                # Sem capacidade: espera a próxima recarga.
+                continue
+            jid = next((j for j in fila if self.jobs[j].servidor == sid), None)
+            # Primeiro, um job que este servidor já tinha começado (D9: continua com ele).
+            if jid is None:
+                jid = next((j for j in fila if self.jobs[j].servidor is None and j not in escolhas), None)
+                # Senão, o primeiro da fila que ainda não tem dono.
+            if jid is None:
+                # Nada para executar.
+                if self.tarefas_por_id[sid].servidor == 'PS':
+                    estado['capacidade'] = 0
+                    # Polling Server (p. 50): sem aperiódica pendente ele se suspende e PERDE a
+                    # capacidade até o próximo período. DS e SS guardam a capacidade.
+                continue
+            if self.jobs[jid].servidor is None:
+                novos.add(jid)
+            self.jobs[jid].servidor = sid
+            # Marca o dono (provisório se estiver em 'novos').
+            escolhas[jid] = sid
+        return escolhas, novos
+
     def _atender_background(self, cpus_sobrando, mais_antigo):
         """Background Server (cap. 2.8, p. 49): usa só as CPUs que as periódicas deixaram livres.
 
@@ -542,6 +669,10 @@ class Simulador:
                      and not self._eh_aperiodico(jid)]
         # Candidatos: jobs elegíveis que estão prontos ou já executando.
         # Projeto B: aperiódicas ficam de fora do RM/EDF (req. B 1.1). Só um servidor as executa.
+        escolhas_srv, novos_srv = self._candidatos_servidores(mais_antigo)
+        elegiveis += list(escolhas_srv)
+        # Projeto B: o job que cada PS/DS/SS vai executar entra na disputa, mas com a prioridade
+        # do servidor (ver _prioridade_primaria). É assim que o servidor "compete como uma periódica".
         self._aplicar_quantum(elegiveis)
         # Marca quem esgotou o quantum e precisa ceder vez.
         incumbentes = {cpu.get('job') for cpu in self.cpus if cpu.get('job') is not None}
@@ -583,6 +714,10 @@ class Simulador:
 
         # Projeto B, Background Server: só depois que as periódicas escolheram as CPUs,
         # as que sobraram vão para a fila de aperiódicas. Assim o BS nunca atrasa uma periódica.
+        for jid in novos_srv:
+            if jid not in selecionados:
+                self.jobs[jid].servidor = None
+                # O servidor não ganhou a CPU agora: o job volta a ficar sem dono.
         atendidos_bs = self._atender_background(self.num_cpus - len(selecionados), mais_antigo)
         # Ex.: 1 CPU, nenhuma periódica pronta -> sobra 1 CPU -> {job de C: 'BS01'}.
         selecionados = selecionados + list(atendidos_bs)
@@ -639,7 +774,7 @@ class Simulador:
             nova_fatia = job.estado != 'executando' or job.cpu != idx
             # É uma nova fatia se o job não estava executando ou se mudou de CPU. Nova fatia = troca de contexto.
             cpu.update({'ligada': True, 'tarefa': job.tarefa, 'job': jid,
-                        'servidor': atendidos_bs.get(jid)})
+                        'servidor': job.servidor if self._eh_aperiodico(jid) else None})
             # Liga a CPU e registra a tarefa e o job que estão nela.
             # Projeto B: se o job é aperiódico, guarda também o servidor que o executa (senão, None).
             job.estado = 'executando'
@@ -696,6 +831,9 @@ class Simulador:
                     # Na primeira vez que executa, registra o tick. Usado na métrica tr (tempo de resposta).
                 blocos.append((job.tarefa, idx, inicio, fim, 'executando'))
                 # Registra o bloco de execução: tarefa, CPU, início, fim e estado.
+                if cpu.get('servidor') in self.servidores:
+                    self.servidores[cpu['servidor']]['capacidade'] -= 1
+                    # Projeto B: PS, DS e SS gastam 1 de capacidade por tick executado.
                 if cpu.get('servidor') is not None:
                     blocos.append((cpu['servidor'], None, inicio, fim, 'servidor'))
                     # Projeto B: a aperiódica rodou por meio de um servidor. A linha do servidor também
@@ -774,6 +912,8 @@ class Simulador:
         self.finalizado = snap['finalizado']
         # Restaura o indicador de término.
         self.rng.setstate(snap['rng_state'])
+        self.servidores = copy.deepcopy(snap.get('servidores', {}))
+        # Projeto B: capacidade e recargas dos servidores também voltam no tempo.
         # Restaura o estado do gerador de sorteios, para que os próximos sorteios sejam os mesmos de antes.
         self.indice_historico = indice
         # Atualiza a posição exibida.
@@ -867,6 +1007,8 @@ class Simulador:
             'finalizado': self.finalizado,
             # Se a simulação havia terminado neste tick.
             'rng_state': self.rng.getstate(),   # sem isso o sorteio não se repete ao voltar
+            'servidores': copy.deepcopy(self.servidores),
+            # Projeto B: estado dos servidores PS/DS/SS neste tick.
             # Estado do gerador de sorteios neste tick, para que voltar no tempo mantenha os mesmos sorteios.
         }
 

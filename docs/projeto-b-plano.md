@@ -20,7 +20,7 @@
 3. **Sessão 2 (feito em 27/11):** cada chegada de aperiódica ou esporádica vira um job numa fila global própria, **FIFO** (ordem de chegada, como no cap. 2.8.2), separada da fila das periódicas. Elas nunca entram no RM/EDF direto (A1).
 4. **Servidor (PS, DS, SS):** é uma tarefa periódica com capacidade C = `duracao` e período P = `periodo`, com prioridade dada pelo próprio algoritmo, igual a uma periódica (no RM, pelo período). Quando é escolhido, tira o primeiro job da fila FIFO e o executa, gastando 1 de capacidade por tick. Um servidor usa no máximo uma CPU por vez.
 5. **Sessão 2, BS (cap. p. 49–50), feito em 27/11:** sem capacidade. Fica abaixo de todas as periódicas e só executa quando a fila de prontas das periódicas está vazia. Teste `teste_16_background` reproduz a figura 2.14.
-6. **Sessão 3, PS e DS (p. 50–53):**
+6. **Sessão 3, PS e DS (p. 50–53), feito em 08/12:**
    - **PS:** no início de cada período a capacidade volta a C. Se não houver aperiódica pendente nesse instante, a capacidade se perde até o próximo período. Teste `teste_17_polling`, figura 2.15.
    - **DS:** guarda a capacidade durante todo o período e atende na hora quem chegar. A capacidade volta a C no início de cada período. Teste `teste_18_deferrable`, figura 2.16.
 7. **Sessão 4, SS (p. 53–56):** guarda a capacidade como o DS, mas não a restaura no início do período. O que for gasto é reposto em RT = início do intervalo ativo + P. Intervalo ativo é o trecho em que roda uma tarefa de prioridade igual ou maior que a do servidor. A quantidade reposta é igual à consumida nesse intervalo. Teste `teste_19_sporadic` (figura 2.17) e `teste_20_varios_servidores` (A6).

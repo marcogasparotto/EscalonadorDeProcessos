@@ -234,17 +234,10 @@ class CarregadorConfiguracao:
                 avisos.append(f"{t.id}: o Background Server não tem capacidade; a duração ({t.duracao}) "
                               f"e o período ({t.periodo}) da linha são ignorados. Ele executa as aperiódicas "
                               "só nas CPUs que nenhuma tarefa periódica está usando.")
-            else:
-                # TEMPORÁRIO (sessão 2): PS, DS e SS chegam nas sessões 3 e 4.
-                avisos.append(f"{t.id}: nesta versão o {NOMES_SERVIDORES[t.servidor]} ainda executa "
-                              "como uma tarefa periódica comum e não atende aperiódicas.")
-        tem_bs = any(t.servidor == 'BS' for t in servidores)
-        # Sessão 2: só o BS executa aperiódicas.
-        if aperiodicas and not tem_bs:
+        if aperiodicas and not servidores:
             ids = ', '.join(str(t.id) for t in aperiodicas)
             # Ex.: "3, 4".
-            motivo = "nenhum servidor declarado" if not servidores else "nenhum servidor que execute aperiódicas"
-            avisos.append(f"{motivo.capitalize()}: as aperiódicas/esporádicas {ids} não serão executadas.")
+            avisos.append(f"Nenhum servidor declarado: as aperiódicas/esporádicas {ids} não serão executadas.")
 
     # ------------------------------------------------------------------
     def _ler_cabecalho(self, linha):

@@ -771,6 +771,9 @@ class Aplicacao(tk.Tk):
 
             restante_texto = str(et['restante_atual']) if et['estado'] in (
                 'pronta', 'executando', 'suspensa') else "—"
+            if s.tarefas_por_id[tid].servidor in ('PS', 'DS', 'SS'):
+                restante_texto = f"cap. {et['restante_atual']}"
+                # Projeto B: num servidor, a coluna "Restante" mostra a capacidade que sobra.
             prazo_texto = str(et['prazo_abs_atual']) if et['prazo_abs_atual'] is not None else "—"
             total = s.total_ativacoes(s.tarefas_por_id[tid])
             # Projeto B: 10 nas periódicas, o número de chegadas nas aperiódicas, 0 no BS.
