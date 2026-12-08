@@ -31,8 +31,8 @@
    - BS: não entra, porque só usa sobras.
    - EDF: U ≤ 1 por CPU, com os servidores contados como C/P.
    - Exemplo de mensagem: `Tarefa 7 impedida de ser escalonada: utilização 0,93 ultrapassa o limite 0,78 do RM (3 tarefas, 1 CPU).`
-9. **Sessão 7, tela de nova tarefa:** seletor de tipo. A esporádica ganha um campo de ocorrências (`0,5,12`). O formulário **monta a linha do .txt** e a passa pelo mesmo leitor do arquivo, então as validações e as mensagens são as mesmas do carregamento. A linha gerada aparece na tela antes de confirmar (A4).
-10. **Sessão 7, Gantt e SVG:** servidor com borda grossa; aperiódica com listras dentro do bloco do servidor; marcador de sinalização quando um servidor entra no sistema (A5); tudo com legenda.
+9. **Sessão 7, tela de nova tarefa, feito em 08/12 (doc 21):** seletor de tipo. A esporádica ganha um campo de ocorrências (`0,5,12`). O formulário **monta a linha do .txt** e a passa pelo mesmo leitor do arquivo, então as validações e as mensagens são as mesmas do carregamento. A linha gerada aparece na tela antes de confirmar (A4).
+10. **Sessão 7, Gantt e SVG, feito em 08/12 (doc 21):** servidor com borda grossa; aperiódica com listras dentro do bloco do servidor; marcador de sinalização quando um servidor entra no sistema (A5); tudo com legenda.
 
 ### Testes previstos (A6)
 

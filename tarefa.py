@@ -132,6 +132,19 @@ class Tarefa:
         return 'esporadica'
 
     @property
+    def rotulo_legenda(self):
+        """Projeto B, sessão 7: texto da legenda com o tipo (req. B 4).
+
+        Ex.: "Tarefa 1", "Tarefa C (aperiódica)", "Servidor PS01 (Polling Server)"."""
+        if self.servidor:
+            return f"Servidor {self.id} ({NOMES_SERVIDORES[self.servidor]})"
+        if self.tipo == 'aperiodica':
+            return f"Tarefa {self.id} (aperiódica)"
+        if self.tipo == 'esporadica':
+            return f"Tarefa {self.id} (esporádica)"
+        return f"Tarefa {self.id}"
+
+    @property
     def intervalo_minimo(self):
         """Esporádica: intervalo mínimo entre chegadas (valor absoluto do período)."""
         return abs(self.periodo) if self.periodo < 0 else None

@@ -418,6 +418,10 @@ class Simulador:
             if t.servidor:
                 # Projeto B: servidores não liberam jobs próprios. O BS não tem capacidade (D6);
                 # PS, DS e SS têm capacidade, tratada logo abaixo em _recarregar_servidores.
+                if tick == t.ingresso:
+                    eventos.append({'tipo': 'entrada_servidor', 'tarefa': t.id, 'job': None})
+                    # Sinalização da entrada do servidor no sistema (anotação A5, decisão D1):
+                    # o Gantt desenha um losango no instante em que ele chega.
                 continue
             if t.tipo != 'periodica':
                 # Projeto B: aperiódica ou esporádica. Libera um job em cada instante de chegada.

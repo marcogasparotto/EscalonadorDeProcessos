@@ -9,7 +9,7 @@ from configuracao import CarregadorConfiguracao
 from constantes import (
     ALTURA_LINHA, ATIVACOES_POR_TAREFA, COR_ACCENT, COR_ACCENT_HOVER, COR_ACCENT_PRESS,
     COR_BARRA_FERRAMENTAS, COR_BORDA, COR_CHEGADA, COR_CPU_DESLIGADA, COR_DEADLINE_MISS,
-    COR_FIM_QUANTUM, COR_FUNDO_APP, COR_GRADE, COR_PREEMPCAO, COR_SECUNDARIO, COR_SECUNDARIO_HOVER, COR_SECUNDARIO_PRESS,
+    COR_ENTRADA_SERVIDOR, COR_FIM_QUANTUM, COR_FUNDO_APP, COR_RECARGA, COR_GRADE, COR_PREEMPCAO, COR_SECUNDARIO, COR_SECUNDARIO_HOVER, COR_SECUNDARIO_PRESS,
     COR_SORTEIO, COR_STATUS_BG, COR_STATUS_TEXTO, COR_TEXTO, COR_TEXTO_CLARO,
     COR_TEXTO_SECUNDARIO,
     ESPACO_REGUA, FONTE_PADRAO, FONTE_STATUS, FONTE_TITULO, LARGURA_TICK, MARGEM_ESQUERDA,
@@ -20,7 +20,7 @@ from exportador_svg import ExportadorSVG
 from simulador import Simulador
 from escalonabilidade import verificar as verificar_escalonabilidade
 # Projeto B, sessão 5: o mesmo teste do carregador, usado na tela "Nova tarefa" e "Editar tarefa".
-from tarefa import Tarefa, chave_ordenacao_id, normalizar_id
+from tarefa import NOMES_SERVIDORES, Tarefa, chave_ordenacao_id, normalizar_id
 # Projeto B: chave_ordenacao_id ordena IDs mistos (1, 2, BS01); normalizar_id converte o texto da tela no ID ('3' -> 3, 'bs01' -> 'BS01').
 
 
@@ -213,7 +213,7 @@ class Aplicacao(tk.Tk):
     def _montar_area_legenda(self):
         moldura = tk.Frame(self, bg=COR_BORDA)
         moldura.pack(side=tk.BOTTOM, fill=tk.X)
-        self.canvas_legenda = tk.Canvas(moldura, height=92, bg="#FCFCFD", highlightthickness=0)
+        self.canvas_legenda = tk.Canvas(moldura, height=104, bg="#FCFCFD", highlightthickness=0)
         self.canvas_legenda.pack(fill=tk.X, padx=1, pady=(1, 0))
 
     # --------------------------- ações da barra ---------------------------
@@ -427,14 +427,20 @@ class Aplicacao(tk.Tk):
 
     def abrir_nova_tarefa(self):
         """Adiciona uma tarefa ao conjunto simulado (req. 3.1), com valores padrão
-        sugeridos (req. 3.2) que o usuário pode sobrescrever."""
+        sugeridos (req. 3.2) que o usuário pode sobrescrever.
+
+        Projeto B, sessão 7 (anotação A4, decisão D2): seletor com 4 tipos (periódica,
+        aperiódica, esporádica e servidor). O formulário monta a LINHA do arquivo .txt,
+        mostra essa linha na tela e a passa pelo mesmo leitor do arquivo
+        (CarregadorConfiguracao.ler_linha_de_tarefa). Assim as validações e as mensagens
+        são exatamente as do carregamento."""
         if self.simulador is None:
             messagebox.showinfo("Aviso", "Carregue um arquivo de configuração primeiro.")
             return
 
         janela = tk.Toplevel(self)
         janela.title("Nova tarefa")
-        janela.geometry("400x460")
+        janela.geometry("470x600")
         janela.configure(bg=COR_FUNDO_APP)
         janela.transient(self)
 
@@ -448,51 +454,127 @@ class Aplicacao(tk.Tk):
         ids_existentes = [i for i in self.simulador.tarefas_por_id.keys() if isinstance(i, int)]
         proximo_id = (max(ids_existentes) + 1) if ids_existentes else 1
 
-        campos = {}
-        rotulos_com_padrao = [
-            ("id", "ID (único):", str(proximo_id)),
-            ("cor", "Cor (#RRGGBB):", self._proxima_cor_padrao()),
-            ("ingresso", "Ingresso:", "0"),
-            ("duracao", "Duração:", "1"),
-            ("periodo", "Período:", "5"),
-            ("prazo", "Prazo:", "5"),
-            ("eventos", "Eventos (desloc:dur,...):", ""),
+        def proximo_id_servidor(prefixo):
+            """Primeiro ID livre do tipo de servidor: PS01, PS02..."""
+            numero = 1
+            while f"{prefixo}{numero:02d}" in self.simulador.tarefas_por_id:
+                numero += 1
+            return f"{prefixo}{numero:02d}"
+
+        # ---- seletor de tipo (D2) ----
+        tk.Label(janela, text="Tipo:", bg=COR_FUNDO_APP, font=FONTE_PADRAO).grid(
+            row=1, column=0, sticky="w", padx=16, pady=6)
+        variavel_tipo = tk.StringVar(value="Periódica")
+        ttk.Combobox(janela, textvariable=variavel_tipo, state="readonly",
+                     values=["Periódica", "Aperiódica", "Esporádica", "Servidor"]).grid(
+            row=1, column=1, padx=16, pady=6, sticky="ew")
+        tk.Label(janela, text="Servidor:", bg=COR_FUNDO_APP, font=FONTE_PADRAO).grid(
+            row=2, column=0, sticky="w", padx=16, pady=6)
+        variavel_servidor = tk.StringVar(value="PS")
+        combo_servidor = ttk.Combobox(janela, textvariable=variavel_servidor, state="disabled",
+                                      values=["BS", "PS", "DS", "SS"])
+        combo_servidor.grid(row=2, column=1, padx=16, pady=6, sticky="ew")
+        # BS = Background, PS = Polling, DS = Deferrable, SS = Sporadic.
+
+        # ---- campos (os rótulos mudam conforme o tipo) ----
+        variaveis, rotulos, entradas = {}, {}, {}
+        padroes = [
+            ("id", str(proximo_id)), ("cor", self._proxima_cor_padrao()), ("ingresso", "0"),
+            ("duracao", "1"), ("periodo", "5"), ("prazo", "5"), ("eventos", ""),
         ]
-        for i, (chave, texto, valor_padrao) in enumerate(rotulos_com_padrao, start=1):
-            tk.Label(janela, text=texto, bg=COR_FUNDO_APP, font=FONTE_PADRAO).grid(
-                row=i, column=0, sticky="w", padx=16, pady=6)
-            entrada = tk.Entry(janela, width=26, font=FONTE_PADRAO, relief="solid", bd=1)
-            entrada.insert(0, valor_padrao)
-            entrada.grid(row=i, column=1, padx=16, pady=6, sticky="ew")
-            campos[chave] = entrada
+        for i, (chave, valor_padrao) in enumerate(padroes, start=3):
+            rotulos[chave] = tk.Label(janela, text="", bg=COR_FUNDO_APP, font=FONTE_PADRAO)
+            rotulos[chave].grid(row=i, column=0, sticky="w", padx=16, pady=6)
+            variaveis[chave] = tk.StringVar(value=valor_padrao)
+            entradas[chave] = tk.Entry(janela, width=26, font=FONTE_PADRAO, relief="solid", bd=1,
+                                       textvariable=variaveis[chave])
+            entradas[chave].grid(row=i, column=1, padx=16, pady=6, sticky="ew")
         janela.columnconfigure(1, weight=1)
 
-        def aplicar():
-            try:
-                novo_id = normalizar_id(campos["id"].get())
-                # Projeto B: aceita número (3) ou texto (BS01), igual ao arquivo de configuração.
-            except ValueError as erro_id:
-                messagebox.showerror("Erro", f"ID inválido: {erro_id}.", parent=janela)
-                return
-            if novo_id in self.simulador.tarefas_por_id:
-                messagebox.showerror(
-                    "Erro", f"Já existe uma tarefa com ID {novo_id}. Escolha outro ID.", parent=janela)
-                return
-            cor = CarregadorConfiguracao.normalizar_cor(campos["cor"].get())
-            if cor is None:
-                messagebox.showerror("Erro", "Cor inválida. Use o formato #RRGGBB.", parent=janela)
-                return
-            if not self._cor_disponivel(cor, None, janela):
-                return
-            numeros = self._ler_campos_numericos(campos, janela)
-            if numeros is None:
-                return
-            eventos = self._ler_eventos(campos, janela)
-            if eventos is None:
-                return
-            ingresso, duracao, periodo, prazo = numeros
+        # ---- prévia da linha do .txt ----
+        tk.Label(janela, text="Linha gerada (formato do arquivo):", bg=COR_FUNDO_APP,
+                 font=FONTE_PADRAO).grid(row=10, column=0, columnspan=2, sticky="w", padx=16, pady=(12, 2))
+        rotulo_linha = tk.Label(janela, text="", bg="white", fg=COR_TEXTO, font=("Menlo", 11),
+                                relief="solid", bd=1, anchor="w", padx=6, pady=4)
+        rotulo_linha.grid(row=11, column=0, columnspan=2, sticky="ew", padx=16)
 
-            nova_tarefa = Tarefa(novo_id, cor, ingresso, duracao, periodo, prazo, eventos)
+        textos = {
+            # tipo -> rótulos de duração, período, prazo e eventos
+            "Periódica": ("Duração:", "Período:", "Prazo:", "Eventos (desloc:dur,...):"),
+            "Aperiódica": ("Duração:", "Período: (0, aperiódica)", "Prazo:", "Eventos (desloc:dur,...):"),
+            "Esporádica": ("Duração:", "Intervalo mínimo:", "Prazo:", "Chegadas (ex.: 0,5,12):"),
+            "Servidor": ("Capacidade:", "Período do servidor:", "Prazo: (= período)", "—"),
+        }
+
+        def linha_atual():
+            """Texto da linha do .txt com os valores digitados agora."""
+            return CarregadorConfiguracao.montar_linha(
+                variavel_tipo.get(), {k: v.get() for k, v in variaveis.items()})
+
+        def atualizar(*_args):
+            """Ajusta rótulos e campos ao tipo escolhido e redesenha a prévia da linha."""
+            tipo = variavel_tipo.get()
+            duracao, periodo, prazo, eventos = textos[tipo]
+            rotulos["id"].config(text="ID (único):")
+            rotulos["cor"].config(text="Cor (#RRGGBB):")
+            rotulos["ingresso"].config(text="Ingresso:")
+            rotulos["duracao"].config(text=duracao)
+            rotulos["periodo"].config(text=periodo)
+            rotulos["prazo"].config(text=prazo)
+            rotulos["eventos"].config(text=eventos)
+            entradas["periodo"].config(state="disabled" if tipo == "Aperiódica" else "normal")
+            entradas["prazo"].config(state="disabled" if tipo == "Servidor" else "normal")
+            entradas["eventos"].config(state="disabled" if tipo == "Servidor" else "normal")
+            combo_servidor.config(state="readonly" if tipo == "Servidor" else "disabled")
+            rotulo_linha.config(text=linha_atual())
+
+        def ao_mudar_tipo(*_args):
+            """Sugere um ID que combine com o tipo (PS01 para servidor; número para os outros)."""
+            if variavel_tipo.get() == "Servidor":
+                variaveis["id"].set(proximo_id_servidor(variavel_servidor.get()))
+            elif not str(variaveis["id"].get()).isdigit():
+                variaveis["id"].set(str(proximo_id))
+            if variavel_tipo.get() == "Esporádica" and not variaveis["eventos"].get():
+                variaveis["eventos"].set("0")
+                # Esporádica precisa de pelo menos uma chegada.
+            atualizar()
+
+        variavel_tipo.trace_add("write", ao_mudar_tipo)
+        variavel_servidor.trace_add("write", ao_mudar_tipo)
+        for variavel in variaveis.values():
+            variavel.trace_add("write", atualizar)
+        atualizar()
+
+        def aplicar():
+            tipo = variavel_tipo.get()
+            linha = linha_atual()
+            try:
+                nova_tarefa, avisos = CarregadorConfiguracao().ler_linha_de_tarefa(linha)
+                # O MESMO leitor do arquivo: mesmas validações e mensagens (anotação A4).
+            except ValueError as erro:
+                messagebox.showerror("Erro", f"{erro}\n\nLinha: {linha}", parent=janela)
+                return
+            if tipo == "Servidor" and not nova_tarefa.servidor:
+                messagebox.showerror("Erro", "O ID de um servidor precisa começar com BS, PS, DS ou SS "
+                                     "seguido de número (ex.: PS01).", parent=janela)
+                return
+            if tipo != "Servidor" and nova_tarefa.servidor:
+                messagebox.showerror("Erro", f"O ID {nova_tarefa.id} é reservado para servidores. "
+                                     "Escolha o tipo Servidor ou outro ID.", parent=janela)
+                return
+            if nova_tarefa.id in self.simulador.tarefas_por_id:
+                messagebox.showerror(
+                    "Erro", f"Já existe uma tarefa com ID {nova_tarefa.id}. Escolha outro ID.", parent=janela)
+                return
+            if not self._cor_disponivel(nova_tarefa.cor, None, janela):
+                return
+            if tipo == "Aperiódica" and not any(t.servidor for t in self.simulador.definicoes):
+                messagebox.showerror(
+                    "Teste de escalonabilidade",
+                    f"Tarefa {nova_tarefa.id} impedida de ser escalonada: nenhum servidor no sistema "
+                    "para executar a aperiódica. Crie antes um servidor (BS, PS, DS ou SS).", parent=janela)
+                return
+                # Decisão D3: na tela, aperiódica sem servidor é recusada.
             if self._impedida_pelo_teste(nova_tarefa, self.simulador.definicoes, janela):
                 return
                 # Projeto B: não cabe no teste de escalonabilidade -> não entra.
@@ -504,9 +586,13 @@ class Aplicacao(tk.Tk):
             self._apos_mudanca_de_estado()
             self.desenhar_legenda()
             janela.destroy()
+            if nova_tarefa.servidor:
+                messagebox.showinfo("Servidor", f"Servidor {nova_tarefa.id} "
+                                    f"({NOMES_SERVIDORES[nova_tarefa.servidor]}) entrou no sistema.")
+                # Sinalização da entrada do servidor (anotação A5, D1), como no carregamento.
 
         ttk.Button(janela, text="Adicionar tarefa", style="Accent.TButton", command=aplicar).grid(
-            row=len(rotulos_com_padrao) + 1, column=0, columnspan=2, pady=18)
+            row=12, column=0, columnspan=2, pady=18)
 
     def abrir_editor_de_tarefa(self):
         if self.simulador is None:
@@ -887,11 +973,17 @@ class Aplicacao(tk.Tk):
                 continue
             y = y_por_tarefa[tid]
             x1, x2 = x_do_tick(ini), x_do_tick(fim)
-            if estado in ('executando', 'servidor'):
-                # Projeto B: 'servidor' = o servidor executou uma aperiódica neste tick.
-                # Por enquanto desenha igual; a diferenciação com legenda vem na sessão 7.
+            if estado == 'servidor':
+                # Projeto B (req. B 4): o servidor executou uma aperiódica neste tick.
+                # Bloco na cor do servidor com BORDA GROSSA preta.
+                canvas.create_rectangle(x1 + 1, y + 4, x2 - 1, y + ALTURA_LINHA - 4,
+                                        fill=s.tarefas_por_id[tid].cor, outline="black", width=3)
+            elif estado == 'executando':
                 canvas.create_rectangle(x1, y + 3, x2, y + ALTURA_LINHA - 3,
                                         fill=s.tarefas_por_id[tid].cor, outline="#333333")
+                if s.tarefas_por_id[tid].tipo != 'periodica':
+                    self._listras(canvas, x1, y + 3, x2, y + ALTURA_LINHA - 3)
+                    # Projeto B (req. B 4): aperiódica executada por um servidor = LISTRAS brancas.
                 if idx_cpu is not None and (x2 - x1) > 24:
                     canvas.create_text((x1 + x2) / 2, y + ALTURA_LINHA / 2, text=f"CPU{idx_cpu}",
                                        fill="white", font=("Helvetica", 7))
@@ -906,6 +998,9 @@ class Aplicacao(tk.Tk):
             x1, x2 = x_do_tick(ini), x_do_tick(fim)
             canvas.create_rectangle(x1, y + 3, x2, y + ALTURA_LINHA - 3,
                                     fill=s.tarefas_por_id[tid].cor, outline="#333333")
+            if s.tarefas_por_id[tid].tipo != 'periodica':
+                self._listras(canvas, x1, y + 3, x2, y + ALTURA_LINHA - 3)
+                # Projeto B: na linha da CPU a aperiódica também aparece listrada.
 
         for ev in eventos:
             tid = ev.get('tarefa')
@@ -933,6 +1028,37 @@ class Aplicacao(tk.Tk):
             elif tipo == 'fim_quantum':
                 canvas.create_text(x, y + 9, text="Q", fill=COR_FIM_QUANTUM,
                                    font=("Helvetica", 9, "bold"))
+            elif tipo == 'entrada_servidor':
+                # Projeto B (D1): losango laranja = o servidor entrou no sistema.
+                canvas.create_polygon(x, y + 1, x + 6, y + 8, x, y + 15, x - 6, y + 8,
+                                      fill=COR_ENTRADA_SERVIDOR, outline="white")
+            elif tipo == 'recarga':
+                # Projeto B: "+" = a capacidade do servidor foi recarregada neste tick.
+                canvas.create_text(x + 7, y + ALTURA_LINHA - 8, text="+", fill=COR_RECARGA,
+                                   font=("Helvetica", 12, "bold"))
+
+    @staticmethod
+    def _listras(canvas, x1, y1, x2, y2, passo=6):
+        """Projeto B: desenha listras diagonais brancas dentro do retângulo (x1, y1)-(x2, y2).
+
+        O Tk não tem padrão de listras que funcione no macOS, então cada listra é uma
+        linha a 45 graus, cortada nas bordas do retângulo."""
+        altura = y2 - y1
+        k = x1 - altura
+        while k < x2:
+            ax, ay, bx, by = k, y2, k + altura, y1
+            # Linha de baixo-esquerda para cima-direita, inclinação de 45 graus.
+            if ax < x1:
+                ay -= (x1 - ax)
+                ax = x1
+                # Corta o pedaço que sai pela esquerda.
+            if bx > x2:
+                by += (bx - x2)
+                bx = x2
+                # Corta o pedaço que sai pela direita.
+            if bx > ax:
+                canvas.create_line(ax, ay, bx, by, fill="white", width=2)
+            k += passo
 
     def desenhar_legenda(self):
         # Todo texto do Canvas recebe fill=COR_TEXTO: sem cor explícita, o Tk do
@@ -949,8 +1075,9 @@ class Aplicacao(tk.Tk):
         x += 75
         for t in s.definicoes:
             canvas.create_rectangle(x, y - 8, x + 16, y + 8, fill=t.cor, outline="#999999")
-            canvas.create_text(x + 20, y, text=f"Tarefa {t.id}", anchor="w", font=("Helvetica", 9), fill=COR_TEXTO)
-            x += 95
+            canvas.create_text(x + 20, y, text=t.rotulo_legenda, anchor="w", font=("Helvetica", 9), fill=COR_TEXTO)
+            x += max(95, 32 + 6 * len(t.rotulo_legenda))
+            # Projeto B: a legenda diz o tipo ("Servidor PS01 (Polling Server)"); a largura acompanha o texto.
 
         x, y = 10, 38
         canvas.create_rectangle(x, y - 8, x + 16, y + 8, fill="white", outline="#999999")
@@ -981,3 +1108,20 @@ class Aplicacao(tk.Tk):
         x += 155
         canvas.create_text(x + 8, y, text="S", fill=COR_SORTEIO, font=("Helvetica", 10, "bold"))
         canvas.create_text(x + 22, y, text="Escolhida por sorteio", anchor="w", font=("Helvetica", 9), fill=COR_TEXTO)
+
+        # Projeto B (req. B 4): legenda dos servidores e das aperiódicas.
+        x, y = 10, 86
+        canvas.create_rectangle(x + 1, y - 7, x + 15, y + 7, fill="#888888", outline="black", width=3)
+        canvas.create_text(x + 20, y, text="Servidor executando aperiódica", anchor="w",
+                           font=("Helvetica", 9), fill=COR_TEXTO)
+        x += 210
+        canvas.create_rectangle(x, y - 8, x + 16, y + 8, fill="#109618", outline="#999999")
+        self._listras(canvas, x, y - 8, x + 16, y + 8, passo=5)
+        canvas.create_text(x + 20, y, text="Aperiódica (executada por servidor)", anchor="w",
+                           font=("Helvetica", 9), fill=COR_TEXTO)
+        x += 235
+        canvas.create_polygon(x + 8, y - 7, x + 14, y, x + 8, y + 7, x + 2, y, fill=COR_ENTRADA_SERVIDOR)
+        canvas.create_text(x + 20, y, text="Entrada do servidor", anchor="w", font=("Helvetica", 9), fill=COR_TEXTO)
+        x += 150
+        canvas.create_text(x + 8, y, text="+", fill=COR_RECARGA, font=("Helvetica", 12, "bold"))
+        canvas.create_text(x + 22, y, text="Recarga de capacidade", anchor="w", font=("Helvetica", 9), fill=COR_TEXTO)

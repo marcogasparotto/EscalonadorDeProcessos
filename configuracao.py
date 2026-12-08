@@ -6,6 +6,8 @@
 
 import os
 # Importa o módulo padrão do Python para lidar com caminhos e arquivos (abspath, expanduser, isfile).
+import re
+# Biblioteca padrão de expressões regulares. Projeto B: limpa o "Linha N:" das mensagens na tela.
 
 from constantes import MAX_CPUS, PALETA_CORES_PADRAO
 # Importa dois valores de constantes.py: o limite máximo de CPUs e a lista de cores sugeridas para tarefas sem cor válida.
@@ -255,6 +257,51 @@ class CarregadorConfiguracao:
             ids = ', '.join(str(t.id) for t in aperiodicas)
             # Ex.: "3, 4".
             avisos.append(f"Nenhum servidor declarado: as aperiódicas/esporádicas {ids} não serão executadas.")
+
+    @staticmethod
+    def montar_linha(tipo, valores):
+        """Projeto B, sessão 7 (anotação A4): monta o texto de uma linha do .txt a partir
+        do formulário "Nova tarefa".
+
+        tipo: 'Periódica', 'Aperiódica', 'Esporádica' ou 'Servidor'.
+        valores: dicionário com id, cor, ingresso, duracao, periodo, prazo, eventos (textos).
+        Ex.: Esporádica com intervalo 5 e chegadas "0,5,12" -> "7;FF9900;0;1;-5;5;0,5,12"."""
+        v = {k: str(valores.get(k, '')).strip() for k in
+             ('id', 'cor', 'ingresso', 'duracao', 'periodo', 'prazo', 'eventos')}
+        cor = v['cor'].lstrip('#')
+        # No arquivo a cor vem sem '#', como nos exemplos do enunciado.
+        if tipo == 'Aperiódica':
+            periodo = '0'
+            # Período 0 = aperiódica (req. B 1.2).
+        elif tipo == 'Esporádica':
+            periodo = '-' + v['periodo'].lstrip('-')
+            # A tela pede o intervalo mínimo positivo; no arquivo ele vai negativo (req. B 1.3).
+        else:
+            periodo = v['periodo']
+        prazo = v['periodo'] if tipo == 'Servidor' else v['prazo']
+        # Servidor não tem prazo próprio: usa o período, que é o fim do período dele (D8).
+        eventos = '' if tipo == 'Servidor' else v['eventos']
+        # Na esporádica o último campo são as chegadas; no servidor fica vazio.
+        return ';'.join([v['id'], cor, v['ingresso'], v['duracao'], periodo, prazo, eventos])
+
+    def ler_linha_de_tarefa(self, linha):
+        """Projeto B, sessão 7 (anotação A4): lê UMA linha no formato do arquivo.
+
+        A tela "Nova tarefa" monta o texto da linha (ex.: "7;FF9900;0;1;-5;5;0,5,12") e
+        chama esta função. Assim valem exatamente as mesmas validações e mensagens do
+        carregamento do arquivo. Devolve (tarefa, avisos) ou levanta ValueError."""
+        avisos = []
+        try:
+            tarefas, aperiodicas = self._ler_tarefas([linha], avisos)
+        except ValueError as erro:
+            raise ValueError(re.sub(r'^Linha \d+(, tarefa [^:]*)?: ', '', str(erro)))
+            # Tira o "Linha 2:" do começo: na tela não existe número de linha.
+        lidas = tarefas + aperiodicas
+        if not lidas:
+            # Esporádica com chegadas inválidas: no arquivo vira aviso ("ignorada"); aqui é erro.
+            raise ValueError(' '.join(re.sub(r'^Linha \d+(, tarefa [^:]*)?: ', '', a) for a in avisos)
+                             .replace(' A tarefa foi ignorada.', ''))
+        return lidas[0], avisos
 
     # ------------------------------------------------------------------
     def _ler_cabecalho(self, linha):

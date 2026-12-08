@@ -56,3 +56,4 @@ Arquivos: 01–05 o núcleo · 6–9 o que ele usa · 10–12 a interface · 13 
 | [18](18-projeto-b-polling-e-deferrable.md) | Projeto B · Polling Server e Deferrable Server (sessão 3) |
 | [19](19-projeto-b-sporadic-e-varios.md) | Projeto B · Sporadic Server e vários servidores (sessão 4) |
 | [20](20-projeto-b-escalonabilidade.md) | Projeto B · teste de escalonabilidade (sessão 5) |
+| [21](21-projeto-b-gantt-e-nova-tarefa.md) | Projeto B · Gantt diferenciado e tela "Nova tarefa" (sessão 7) |
