@@ -37,3 +37,7 @@ class Job:
         self.tempo_espera = 0
         self.trocas = 0
         self.primeira_execucao = None
+        # Projeto B: id do servidor (ex.: 'BS01') que pegou este job aperiódico.
+        # Fica gravado até o job terminar: um job aperiódico é de um único
+        # servidor (decisão D9; req. B 2.2). None = periódico ou ainda na fila.
+        self.servidor = None

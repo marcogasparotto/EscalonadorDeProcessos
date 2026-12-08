@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """Exportação nativa do Gantt em SVG (requisito 2.4): só concatenação de strings."""
 
+from tarefa import chave_ordenacao_id  # Projeto B: ordem dos IDs numéricos e de texto no eixo Y
 from constantes import (COR_CHEGADA, COR_CPU_DESLIGADA, COR_DEADLINE_MISS,
-                        COR_FIM_QUANTUM, COR_PREEMPCAO, COR_SORTEIO, COR_TEXTO)
+                        COR_ENTRADA_SERVIDOR, COR_FIM_QUANTUM, COR_PREEMPCAO, COR_RECARGA,
+                        COR_SORTEIO, COR_TEXTO)
 
 
 class ExportadorSVG:
@@ -24,7 +26,8 @@ class ExportadorSVG:
         tick_final = simulador.historico[-1]['tick']
         duracao_total = max(1, tick_final - tick_inicial)
 
-        ids_tarefas = sorted(simulador.tarefas_por_id.keys(), reverse=True)  # ID menor embaixo
+        # Projeto B: chave_ordenacao_id permite misturar IDs numéricos e de texto (BS01) sem erro.
+        ids_tarefas = sorted(simulador.tarefas_por_id.keys(), key=chave_ordenacao_id, reverse=True)  # ID menor embaixo
         n_tarefas = len(ids_tarefas)
         n_cpus = simulador.num_cpus
 
@@ -32,7 +35,8 @@ class ExportadorSVG:
         margem_esq, margem_topo, espaco_entre_secoes = 150, 50, 26
         # uma linha por tarefa + 3 estados (pronta, suspensa, CPU desligada)
         # + 6 marcadores de evento, mais uma de folga para o título "Legenda"
-        n_linhas_legenda = n_tarefas + 10
+        n_linhas_legenda = n_tarefas + 14
+        # Projeto B: + 4 linhas (servidor, aperiódica listrada, entrada do servidor, recarga).
         altura_legenda = 40 + n_linhas_legenda * 20
 
         largura_grafico = duracao_total * largura_tick
@@ -57,7 +61,11 @@ class ExportadorSVG:
         partes.append(
             '<defs><pattern id="hachura" width="6" height="6" patternTransform="rotate(45)" '
             'patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#000000"/>'
-            '<line x1="0" y1="0" x2="0" y2="6" stroke="#777777" stroke-width="2"/></pattern></defs>'
+            '<line x1="0" y1="0" x2="0" y2="6" stroke="#777777" stroke-width="2"/></pattern>'
+            # Projeto B: listras brancas por cima da cor = aperiódica executada por um servidor.
+            '<pattern id="listras" width="6" height="6" patternTransform="rotate(45)" '
+            'patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" '
+            'stroke-width="2" stroke-opacity="0.85"/></pattern></defs>'
         )
         partes.append(
             f'<text x="10" y="22" font-size="16" font-weight="bold" fill="{COR_TEXTO}">'
@@ -89,6 +97,11 @@ class ExportadorSVG:
             partes.append(f'<rect x="{margem_esq}" y="{y+2}" width="{largura_grafico}" height="{altura_linha-4}" fill="{COR_CPU_DESLIGADA}"/>')
 
         cor_por_tarefa = {t.id: t.cor for t in simulador.definicoes}
+
+        def eh_aperiodica(tid):
+            """Projeto B: a tarefa é aperiódica ou esporádica (só um servidor a executa)."""
+            return simulador.tarefas_por_id[tid].tipo != 'periodica'
+
         blocos, eventos = simulador.obter_todos_os_blocos()
 
         # blocos nas linhas de TAREFA (execução colorida / suspensão hachurada)
@@ -98,8 +111,14 @@ class ExportadorSVG:
             y = y_por_tarefa[tid]
             x1, x2 = x_do_tick(ini), x_do_tick(fim)
             w = max(1, x2 - x1)
-            if estado == 'executando':
+            if estado == 'servidor':
+                # Projeto B (req. B 4): servidor executando uma aperiódica = borda grossa preta.
+                partes.append(f'<rect x="{x1+1.5}" y="{y+3.5}" width="{max(1, w-3)}" height="{altura_linha-7}" fill="{cor_por_tarefa[tid]}" stroke="#000000" stroke-width="3"/>')
+            elif estado == 'executando':
                 partes.append(f'<rect x="{x1}" y="{y+2}" width="{w}" height="{altura_linha-4}" fill="{cor_por_tarefa[tid]}" stroke="#333333" stroke-width="0.5"/>')
+                if eh_aperiodica(tid):
+                    partes.append(f'<rect x="{x1}" y="{y+2}" width="{w}" height="{altura_linha-4}" fill="url(#listras)"/>')
+                    # Projeto B (req. B 4): aperiódica executada por servidor = listras.
                 if idx_cpu is not None and w > 20:
                     partes.append(f'<text x="{x1 + w/2}" y="{y + altura_linha/2 + 3}" font-size="8" text-anchor="middle" fill="#FFFFFF">CPU{idx_cpu}</text>')
             elif estado == 'suspensa':
@@ -113,6 +132,8 @@ class ExportadorSVG:
             x1, x2 = x_do_tick(ini), x_do_tick(fim)
             w = max(1, x2 - x1)
             partes.append(f'<rect x="{x1}" y="{y+2}" width="{w}" height="{altura_linha-4}" fill="{cor_por_tarefa[tid]}" stroke="#333333" stroke-width="0.5"/>')
+            if eh_aperiodica(tid):
+                partes.append(f'<rect x="{x1}" y="{y+2}" width="{w}" height="{altura_linha-4}" fill="url(#listras)"/>')
             if w > 20:
                 partes.append(f'<text x="{x1 + w/2}" y="{y + altura_linha/2 + 3}" font-size="8" text-anchor="middle" fill="#FFFFFF">T{tid}</text>')
 
@@ -139,6 +160,12 @@ class ExportadorSVG:
                 partes.append(f'<polygon points="{x-5},{y+2} {x+5},{y+2} {x},{y+10}" fill="{COR_PREEMPCAO}"/>')
             elif tipo == 'fim_quantum':
                 partes.append(f'<text x="{x}" y="{y+11}" font-size="10" fill="{COR_FIM_QUANTUM}" font-weight="bold" text-anchor="middle">Q</text>')
+            elif tipo == 'entrada_servidor':
+                # Projeto B (D1): losango = entrada do servidor no sistema.
+                partes.append(f'<polygon points="{x},{y+1} {x+6},{y+8} {x},{y+15} {x-6},{y+8}" fill="{COR_ENTRADA_SERVIDOR}" stroke="#FFFFFF"/>')
+            elif tipo == 'recarga':
+                # Projeto B: "+" = recarga da capacidade do servidor.
+                partes.append(f'<text x="{x+7}" y="{y+altura_linha-4}" font-size="14" fill="{COR_RECARGA}" font-weight="bold" text-anchor="middle">+</text>')
 
         # ------------------------------ legenda ------------------------------
         y_legenda = y_cpus_topo + altura_cpus + 30
@@ -156,7 +183,8 @@ class ExportadorSVG:
             y_leg += 20
 
         for t in simulador.definicoes:
-            linha_legenda(t.cor, False, f"Tarefa {t.id} executando")
+            linha_legenda(t.cor, False, f"{t.rotulo_legenda} executando")
+            # Projeto B: a legenda diz o tipo (servidor, aperiódica, esporádica).
         linha_legenda("#FFFFFF", False, "Pronta na fila (sem cor / bloco vazio)")
         linha_legenda(None, True, "Suspensa / bloqueada")
         linha_legenda(COR_CPU_DESLIGADA, False, "CPU desligada")
@@ -178,6 +206,20 @@ class ExportadorSVG:
         y_leg += 20
         partes.append(f'<text x="{x_leg+8}" y="{y_leg-2}" font-size="12" fill="{COR_FIM_QUANTUM}" font-weight="bold" text-anchor="middle">Q</text>')
         partes.append(f'<text x="{x_leg+22}" y="{y_leg}" font-size="11" fill="{COR_TEXTO}">Fim de quantum (volta ao fim da fila)</text>')
+        y_leg += 20
+        # Projeto B (req. B 4): legenda dos servidores e das aperiódicas.
+        partes.append(f'<rect x="{x_leg+1.5}" y="{y_leg-10.5}" width="13" height="13" fill="#888888" stroke="#000000" stroke-width="3"/>')
+        partes.append(f'<text x="{x_leg+22}" y="{y_leg}" font-size="11" fill="{COR_TEXTO}">Servidor executando uma aperiódica (borda grossa)</text>')
+        y_leg += 20
+        partes.append(f'<rect x="{x_leg}" y="{y_leg-12}" width="16" height="16" fill="#109618" stroke="#999999"/>')
+        partes.append(f'<rect x="{x_leg}" y="{y_leg-12}" width="16" height="16" fill="url(#listras)"/>')
+        partes.append(f'<text x="{x_leg+22}" y="{y_leg}" font-size="11" fill="{COR_TEXTO}">Aperiódica/esporádica executada por um servidor (listras)</text>')
+        y_leg += 20
+        partes.append(f'<polygon points="{x_leg+8},{y_leg-12} {x_leg+14},{y_leg-5} {x_leg+8},{y_leg+2} {x_leg+2},{y_leg-5}" fill="{COR_ENTRADA_SERVIDOR}"/>')
+        partes.append(f'<text x="{x_leg+22}" y="{y_leg}" font-size="11" fill="{COR_TEXTO}">Entrada do servidor no sistema</text>')
+        y_leg += 20
+        partes.append(f'<text x="{x_leg+8}" y="{y_leg}" font-size="14" fill="{COR_RECARGA}" font-weight="bold" text-anchor="middle">+</text>')
+        partes.append(f'<text x="{x_leg+22}" y="{y_leg}" font-size="11" fill="{COR_TEXTO}">Recarga da capacidade do servidor</text>')
 
         partes.append('</svg>')
 
