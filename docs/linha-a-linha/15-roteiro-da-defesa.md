@@ -1,5 +1,7 @@
 # 15. Roteiro da defesa
 
+> **Projeto B:** o roteiro do Projeto B está em [22](22-roteiro-defesa-projeto-b.md). Desde o Projeto B, IDs de texto (`BS01`, `A`) são aceitos, período 0 é aperiódica e período negativo é esporádica. As linhas da tabela de riscos abaixo sobre esses casos valem só para a versão do Projeto A.
+
 Baseado no relato de quem já apresentou: o professor segue mais ou menos o mesmo roteiro para todos. Para cada pedido abaixo: **o que fazer na tela**, **onde está no código** e **o que falar**. A defesa tem no máximo 10 minutos, então as respostas são curtas.
 
 Antes de entrar: abra o simulador (`python3 main.py`) e o VS Code com o projeto, já na branch `feat/quantum-rodizio`. Deixe abertos `simulador.py`, `escalonadores.py` e `configuracao.py`.

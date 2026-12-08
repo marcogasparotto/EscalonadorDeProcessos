@@ -398,33 +398,6 @@ class Aplicacao(tk.Tk):
                 return False
         return True
 
-    @staticmethod
-    def _ler_campos_numericos(campos, janela):
-        """Lê ingresso, duração, período e prazo; mostra o erro e devolve None se inválido."""
-        try:
-            ingresso = int(campos["ingresso"].get())
-            duracao = int(campos["duracao"].get())
-            periodo = int(campos["periodo"].get())
-            prazo = int(campos["prazo"].get())
-            if ingresso < 0 or duracao <= 0 or periodo <= 0 or prazo <= 0:
-                raise ValueError
-        except ValueError:
-            messagebox.showerror(
-                "Erro",
-                "Ingresso deve ser inteiro (>= 0); duração, período e prazo devem ser inteiros positivos.",
-                parent=janela)
-            return None
-        return ingresso, duracao, periodo, prazo
-
-    @staticmethod
-    def _ler_eventos(campos, janela):
-        """Lê o campo de eventos; mostra o erro e devolve None se inválido."""
-        try:
-            return CarregadorConfiguracao.parsear_eventos(campos["eventos"].get())
-        except ValueError as erro:
-            messagebox.showerror("Erro nos eventos", str(erro), parent=janela)
-            return None
-
     def abrir_nova_tarefa(self):
         """Adiciona uma tarefa ao conjunto simulado (req. 3.1), com valores padrão
         sugeridos (req. 3.2) que o usuário pode sobrescrever.
@@ -601,7 +574,7 @@ class Aplicacao(tk.Tk):
 
         janela = tk.Toplevel(self)
         janela.title("Editar tarefa")
-        janela.geometry("400x430")
+        janela.geometry("430x470")
         janela.configure(bg=COR_FUNDO_APP)
         janela.transient(self)
 
@@ -621,7 +594,9 @@ class Aplicacao(tk.Tk):
         campos = {}
         rotulos = [
             ("cor", "Cor (#RRGGBB):"), ("ingresso", "Ingresso:"), ("duracao", "Duração:"),
-            ("periodo", "Período:"), ("prazo", "Prazo:"), ("eventos", "Eventos (desloc:dur,...):"),
+            ("periodo", "Período / intervalo mín.:"), ("prazo", "Prazo:"),
+            ("eventos", "Eventos ou chegadas:"),
+            # Projeto B: na esporádica, "período" é o intervalo mínimo e o último campo são as chegadas.
         ]
         for i, (chave, texto) in enumerate(rotulos, start=2):
             tk.Label(janela, text=texto, bg=COR_FUNDO_APP, font=FONTE_PADRAO).grid(
@@ -631,48 +606,65 @@ class Aplicacao(tk.Tk):
             campos[chave] = entrada
         janela.columnconfigure(1, weight=1)
 
+        def tipo_na_tela(tarefa):
+            """Projeto B: o tipo da tarefa com os nomes do seletor da tela "Nova tarefa"."""
+            if tarefa.servidor:
+                return "Servidor"
+            return {'periodica': "Periódica", 'aperiodica': "Aperiódica",
+                    'esporadica': "Esporádica"}[tarefa.tipo]
+
         def carregar_valores(*_args):
             tarefa = self.simulador.tarefas_por_id[normalizar_id(variavel_id.get())]
+            if tarefa.tipo == 'esporadica':
+                ultimo_campo = ",".join(str(c) for c in tarefa.chegadas)
+                # Projeto B: na esporádica o último campo são as chegadas (ex.: 0,5,12).
+            else:
+                ultimo_campo = ",".join(f"{d}:{dur}" for d, dur in tarefa.eventos)
             valores = {
                 "cor": tarefa.cor, "ingresso": str(tarefa.ingresso),
-                "duracao": str(tarefa.duracao), "periodo": str(tarefa.periodo),
+                "duracao": str(tarefa.duracao), "periodo": str(abs(tarefa.periodo)),
+                # Esporádica: mostra o intervalo mínimo positivo, como na tela "Nova tarefa".
                 "prazo": str(tarefa.prazo),
-                "eventos": ",".join(f"{d}:{dur}" for d, dur in tarefa.eventos),
+                "eventos": ultimo_campo,
             }
             for chave, valor in valores.items():
                 campos[chave].delete(0, tk.END)
                 campos[chave].insert(0, valor)
+            rotulo_tipo.config(text=f"Tipo: {tarefa.rotulo_legenda}")
+            # Mostra o tipo; ele não muda na edição (para mudar, remova e crie de novo).
 
+        rotulo_tipo = tk.Label(janela, text="", bg=COR_FUNDO_APP, fg=COR_TEXTO_SECUNDARIO, font=FONTE_PADRAO)
+        rotulo_tipo.grid(row=len(rotulos) + 2, column=0, columnspan=2, sticky="w", padx=16, pady=(4, 0))
         combo.bind("<<ComboboxSelected>>", carregar_valores)
         carregar_valores()
 
         def aplicar():
             tarefa = self.simulador.tarefas_por_id[normalizar_id(variavel_id.get())]
-            cor = CarregadorConfiguracao.normalizar_cor(campos["cor"].get())
-            if cor is None:
-                messagebox.showerror("Erro", "Cor inválida. Use o formato #RRGGBB.", parent=janela)
+            linha = CarregadorConfiguracao.montar_linha(
+                tipo_na_tela(tarefa), dict({k: e.get() for k, e in campos.items()}, id=str(tarefa.id)))
+            # Projeto B: monta a linha do .txt com os valores editados e lê com o MESMO
+            # leitor do arquivo (como na tela "Nova tarefa"). Assim aperiódicas, esporádicas
+            # e servidores também podem ser editados, com as mesmas validações.
+            try:
+                editada, _avisos = CarregadorConfiguracao().ler_linha_de_tarefa(linha)
+            except ValueError as erro:
+                messagebox.showerror("Erro", f"{erro}\n\nLinha: {linha}", parent=janela)
                 return
-            if not self._cor_disponivel(cor, tarefa.id, janela):
+            if not self._cor_disponivel(editada.cor, tarefa.id, janela):
                 return
-            numeros = self._ler_campos_numericos(campos, janela)
-            if numeros is None:
-                return
-            eventos = self._ler_eventos(campos, janela)
-            if eventos is None:
-                return
-            ingresso, duracao, periodo, prazo = numeros
-            editada = Tarefa(tarefa.id, cor, ingresso, duracao, periodo, prazo, eventos, tarefa.chegadas)
-            # Projeto B: cópia com os valores novos, só para o teste (a original ainda não mudou).
             outras = [t for t in self.simulador.definicoes if t.id != tarefa.id]
             if self._impedida_pelo_teste(editada, outras, janela):
                 return
+                # Projeto B: o teste de escalonabilidade vale também para a edição.
 
-            tarefa.cor = cor
-            tarefa.ingresso = ingresso
-            tarefa.duracao = duracao
-            tarefa.periodo = periodo
-            tarefa.prazo = prazo
-            tarefa.eventos = eventos
+            tarefa.cor = editada.cor
+            tarefa.ingresso = editada.ingresso
+            tarefa.duracao = editada.duracao
+            tarefa.periodo = editada.periodo
+            tarefa.prazo = editada.prazo
+            tarefa.eventos = editada.eventos
+            tarefa.chegadas = editada.chegadas
+            # Copia os valores já validados para a tarefa original (o ID não muda).
 
             self.svg_exportado_automaticamente = False
             self.simulador.aplicar_edicao_e_reconstruir()
@@ -705,7 +697,8 @@ class Aplicacao(tk.Tk):
             janela.destroy()
 
         quadro_botoes = tk.Frame(janela, bg=COR_FUNDO_APP)
-        quadro_botoes.grid(row=len(rotulos) + 2, column=0, columnspan=2, pady=18)
+        quadro_botoes.grid(row=len(rotulos) + 3, column=0, columnspan=2, pady=18)
+        # Projeto B: uma linha abaixo, porque a linha len(rotulos) + 2 agora mostra o tipo.
         ttk.Button(quadro_botoes, text="Aplicar", style="Accent.TButton",
                    command=aplicar).pack(side=tk.LEFT, padx=6)
         ttk.Button(quadro_botoes, text="Remover tarefa", style="Secondary.TButton",
