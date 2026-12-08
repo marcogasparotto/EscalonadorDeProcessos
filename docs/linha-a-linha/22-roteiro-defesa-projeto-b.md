@@ -14,9 +14,9 @@ Antes de entrar: abra o simulador (`/opt/homebrew/bin/python3.13 main.py`) e o V
 
 1. **BS**: carregar `testes/teste_16_background.cfg`. Mostrar o aviso "Servidores reconhecidos". Avançar até o tick 18. C e D (listradas) só rodam em 16 e 17, com o BS01 de borda grossa.
 2. **PS × DS**: carregar `teste_17_polling.cfg` e avançar até 16. D espera até 15. Carregar `teste_18_deferrable.cfg`: D roda em 12. "A diferença é que o PS perde a capacidade quando não há aperiódica; o DS guarda."
-3. **SS**: carregar `teste_19_sporadic.cfg` e avançar até 37. Mostrar a coluna "Restante" do SS01 (`cap. 5` → 3 → 1 → 3 → 5) e os "+" em 29 e 36.
+3. **SS**: carregar `teste_19_sporadic.cfg` e avançar até 37. Mostrar a coluna "Falta" do SS01 (`cap. 5` → 3 → 1 → 3 → 5) e os "+" em 29 e 36.
 4. **Escalonabilidade**: carregar `teste_05_deadline_miss.cfg` e ler a mensagem "Tarefa 2 impedida de ser escalonada…". Desmarcar a caixa: carrega inteiro e mostra o estouro (Projeto A).
-5. **Nova tarefa**: Tipo = Esporádica, intervalo 5, chegadas `0,2`. Mostrar a linha gerada e o erro. Trocar para `0,5,12` e adicionar.
+5. **Nova tarefa**: carregar antes `teste_13_ids_texto.cfg`. No `teste_05` e no `teste_17` a CPU já está cheia e o teste recusaria a esporádica. Tipo = Esporádica, intervalo 5, chegadas `0,2`. Mostrar a linha gerada e o erro. Trocar para `0,5,12` e adicionar.
 
 ---
 

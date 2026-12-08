@@ -4,7 +4,7 @@
 
 **Como usar.**
 1. Faça a parte 1 (testes automáticos) uma vez.
-2. Faça a parte 2 com o programa aberto. Ela cobre cada cenário. A coluna "Esperado" foi tirada rodando o próprio simulador em 08/12.
+2. Faça a parte 2 com o programa aberto. Ela cobre cada cenário. Em 08/12 todos os 67 cenários da parte 2 foram executados por script, abrindo a janela de verdade e preenchendo as telas, e todos deram o resultado da coluna "Esperado".
 3. Use as partes 3 e 4 como simulado de perguntas: um lê a pergunta, o outro responde sem olhar.
 
 **Como ler as linhas de CPU desta página.**
@@ -74,7 +74,7 @@ Arquivos que **mudam com a caixa marcada** (o teste recusa uma tarefa):
 
 ### 2.3 Servidores (figuras do capítulo 2.8)
 
-Todos estes são RM com 1 CPU, exceto o `teste_20`. Avance passo a passo e olhe a linha do servidor e a coluna "Restante" da tabela.
+Todos estes são RM com 1 CPU, exceto o `teste_20`. Avance passo a passo e olhe a linha do servidor e a coluna "Falta" da tabela (nos servidores ela mostra `cap. N`).
 
 | Arquivo | CPU0 esperada (ticks 0–39) | Ticks em que o servidor roda | O que mostrar |
 | --- | --- | --- | --- |
@@ -100,31 +100,33 @@ Todos estes são RM com 1 CPU, exceto o `teste_20`. Avance passo a passo e olhe 
 | Aperiódica sem servidor | `teste_09` ou `teste_14` | Aviso D5; a aperiódica nunca roda e não aparece estouro. |
 | Servidor sem aperiódica | Apague as linhas C e D do `teste_17` | O PS não roda nunca. A capacidade vai para 0 em cada início de período. |
 | Aperiódica maior que a capacidade | `teste_19`: C tem duração 2, mas só sobra 1 de capacidade | O servidor executa até a capacidade acabar e o resto espera a próxima recarga. |
-| Periódica chega enquanto o BS roda | `teste_16` com A chegando no meio | A periódica toma a CPU. A aperiódica continua sendo do mesmo BS e retoma depois. |
+| Periódica chega enquanto o BS roda | Arquivo novo com as linhas `RM;1;1`, `A;3366CC;0;2;5;5;`, `C;109618;2;4;0;20;` e `BS01;888888;0;1;20;20;` | CPU0 `AACCCAAC..`. A chega em 5 e toma a CPU. C continua sendo do BS01 e termina no tick 7. |
 | Dois servidores, uma aperiódica | `teste_20` | O servidor de maior prioridade pega primeiro e marca o job como dele (`job.servidor`). |
 | BS com duração/período | Qualquer arquivo com BS | Aviso: a duração e o período do BS são ignorados (D6). |
 | Esporádica com chegadas próximas demais | `X;FF0000;0;2;-5;5;0,2` | Na tela "Nova tarefa": erro "as chegadas 0 e 2 estão a 2 tick(s) uma da outra, mas o intervalo mínimo (\|período\|) é 5." |
 
 ### 2.5 Tela "Nova tarefa"
 
-Carregue `teste_17_polling.cfg` antes.
+Carregue `teste_13_ids_texto.cfg` antes (exceto na linha 4). Ele tem BS01, PS02 e BS2 e usa só 62,5% da CPU, então sobra espaço para as tarefas novas.
+
+**Não use o `teste_17` aqui.** Ele já usa 100% da CPU (A 40% + B 40% + PS 20%), então o teste recusa qualquer periódica, esporádica ou DS nova. Essa recusa está certa, e também serve para demonstrar o teste.
 
 | # | Tipo / valores | Esperado |
 | --- | --- | --- |
 | 1 | Periódica, duração 1, período 20 | A linha gerada aparece embaixo. Adiciona e aparece no Gantt. |
 | 2 | Periódica, duração 10, período 10 | "Tarefa X impedida de ser escalonada: utilização … ultrapassa o limite … do RM". Com a caixa desmarcada, ela é aceita. |
-| 3 | Aperiódica, chegada 3, duração 1 | Linha com período `0`. Adiciona; o PS01 a executa. |
+| 3 | Aperiódica, chegada 3, duração 1 | Linha com período `0`. Adiciona; o BS01 a executa no tick 3 (CPU livre). |
 | 4 | Aperiódica em arquivo **sem** servidor (ex.: `teste_01`) | Recusada: "nenhum servidor no sistema" (D3). |
 | 5 | Esporádica, intervalo 5, chegadas `0,2` | Erro do intervalo mínimo (mesma mensagem do arquivo, sem o "Linha N"). |
 | 6 | Esporádica, intervalo 5, chegadas `0,5,12` | Linha com período `-5`. Adicionada. |
-| 7 | Servidor, tipo DS | O ID é sugerido sozinho (DS01). Ao adicionar, aparece o aviso de servidor adicionado e o losango laranja no Gantt. |
-| 8 | Servidor BS | Adicionado. Não entra no teste de escalonabilidade. |
+| 7 | Servidor, tipo DS | O ID é sugerido sozinho (DS01). Ao adicionar, aparece "Servidor DS01 (Deferrable Server) entrou no sistema." e o losango laranja no Gantt. |
+| 8 | Servidor BS, capacidade 5, período 5 | ID sugerido BS02. Adicionado mesmo assim, porque o BS não entra no teste de escalonabilidade. |
 | 9 | ID com espaço (`a b`) | "ID inválido ('a b'): o ID 'a b' só pode ter letras, números e '_'." |
 | 10 | Cor `GGGGGG` | "cor inválida ('GGGGGG')." |
 | 11 | Duração 0 | "duração inválida ('0')." |
 | 12 | Ingresso -1 | "ingresso inválido ('-1')." |
-| 13 | ID repetido (ex.: `A`) | "Já existe uma tarefa com ID A. Escolha outro ID." |
-| 14 | Cor de outra tarefa (ex.: `3366CC`) | "A cor #3366CC já pertence à Tarefa A…" |
+| 13 | ID repetido (ex.: `2`) | "Já existe uma tarefa com ID 2. Escolha outro ID." |
+| 14 | Cor de outra tarefa (ex.: `3366CC`) | "A cor #3366CC já pertence à Tarefa 2…" |
 | 15 | Tipo Periódica com ID `PS09` | "O ID PS09 é reservado para servidores…" |
 | 16 | Tipo Servidor com ID `X1` | "O ID de um servidor precisa começar com BS, PS, DS ou SS…" |
 
@@ -133,7 +135,7 @@ Carregue `teste_17_polling.cfg` antes.
 | # | Ação | Esperado |
 | --- | --- | --- |
 | 1 | Editar a aperiódica C do `teste_17` (chegada 5 → 7) | Aceita. O Gantt é recalculado desde o início. Antes da sessão 7, isso dava erro. |
-| 2 | Editar a esporádica do `teste_20` | O campo mostra as chegadas (`0,6,12`) e o intervalo positivo (6). O rótulo diz "Tipo: Esporádica". |
+| 2 | Editar a esporádica do `teste_20` | O campo mostra as chegadas (`0,6,12`) e o intervalo positivo (6). O rótulo diz "Tipo: Tarefa 7 (esporádica)". |
 | 3 | Editar o PS01, aumentando a duração até reprovar | Recusa com a mensagem de escalonabilidade. |
 | 4 | Remover o servidor do `teste_17` | As aperiódicas deixam de rodar. |
 | 5 | Mudar o estado de uma tarefa (suspensa/pronta) | Funciona como no Projeto A. |
