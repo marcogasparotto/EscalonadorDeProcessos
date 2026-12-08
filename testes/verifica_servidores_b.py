@@ -137,9 +137,12 @@ def rodar():
 
     # 7) Figura 2.16 (Deferrable Server, sessão 3). Mesmo conjunto com DS01: a capacidade é
     #    guardada durante o período, então D é atendida assim que chega, em t=12.
+    #    Diferença do livro: B tem duração 7 (no livro, 8). Com 8 o conjunto não passa no
+    #    teste de escalonabilidade da sessão 5 (no pior caso o DS atrasa B); o livro também
+    #    não o garante (equação 19). O comportamento do DS na figura é o mesmo.
     _c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_18_deferrable.cfg'))
     linha = _linha_cpu(sim, 0, 20)
-    esperado = 'AAAABCBBBBAADAABBB..'
+    esperado = 'AAAABCBBBBAADAABB...'
     perdas = sum(1 for j in sim.jobs.values() if j.deadline_perdido)
     ok = linha == esperado and perdas == 0
     r.append(("teste_18 figura 2.16 (DS)", ok, f"CPU0 {linha} (esperado {esperado}); perdas {perdas}"))

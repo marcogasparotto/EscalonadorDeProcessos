@@ -74,8 +74,10 @@ def rodar_regressao():
         caminho = os.path.join(PASTA_TESTES, nome)
         # Caminho completo do arquivo de teste.
         try:
-            config = CarregadorConfiguracao().carregar(caminho)
-            # Lê o arquivo exatamente como a interface faz.
+            config = CarregadorConfiguracao().carregar(caminho, testar_escalonabilidade=False)
+            # Lê o arquivo como no Projeto A: sem o teste de escalonabilidade do Projeto B,
+            # que recusaria as tarefas dos testes de estouro de prazo. O teste com ele ligado
+            # está em testes/verifica_escalonabilidade_b.py.
             sim = Simulador(config.algoritmo, config.quantum, config.num_cpus,
                             config.tarefas + config.aperiodicas)   # igual à interface
             # Cria o simulador com as tarefas periódicas lidas.

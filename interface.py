@@ -18,6 +18,8 @@ from constantes import (
 from escalonadores import ALGORITMOS_DE_ESCALONAMENTO
 from exportador_svg import ExportadorSVG
 from simulador import Simulador
+from escalonabilidade import verificar as verificar_escalonabilidade
+# Projeto B, sessão 5: o mesmo teste do carregador, usado na tela "Nova tarefa" e "Editar tarefa".
 from tarefa import Tarefa, chave_ordenacao_id, normalizar_id
 # Projeto B: chave_ordenacao_id ordena IDs mistos (1, 2, BS01); normalizar_id converte o texto da tela no ID ('3' -> 3, 'bs01' -> 'BS01').
 
@@ -51,6 +53,9 @@ class Aplicacao(tk.Tk):
 
         self.simulador = None
         self.caminho_arquivo_atual = None
+        self.testar_escalonabilidade = tk.BooleanVar(value=True)
+        # Projeto B (req. B 3): liga/desliga o teste de escalonabilidade. Ligado por padrão.
+        # Desligado, o programa volta ao comportamento do Projeto A (útil para mostrar estouro de prazo).
         self.reproducao_automatica = False
         self.svg_exportado_automaticamente = False
 
@@ -126,6 +131,30 @@ class Aplicacao(tk.Tk):
                    command=self.abrir_relatorio_metricas).pack(side=tk.LEFT, padx=6)
         ttk.Button(barra_edicao, text="💾 Exportar SVG...", style="Secondary.TButton",
                    command=self.exportar_para_svg).pack(side=tk.LEFT, padx=6)
+        ttk.Checkbutton(barra_edicao, text="Teste de escalonabilidade",
+                        variable=self.testar_escalonabilidade,
+                        command=self._ao_mudar_teste_escalonabilidade).pack(side=tk.LEFT, padx=12)
+        # Projeto B: a caixa marcada aplica o teste ao carregar o arquivo e ao criar/editar tarefa.
+
+    def _ao_mudar_teste_escalonabilidade(self):
+        """Projeto B: ao marcar/desmarcar o teste, recarrega o arquivo atual com a nova regra."""
+        if self.caminho_arquivo_atual:
+            self._carregar_arquivo_de_caminho(self.caminho_arquivo_atual)
+
+    def _impedida_pelo_teste(self, tarefa_nova, outras, janela):
+        """Projeto B (req. B 3): roda o teste com a tarefa nova/editada. Devolve True se ela foi
+        impedida (e já mostrou a mensagem no formato do professor)."""
+        if not self.testar_escalonabilidade.get():
+            return False
+            # Teste desligado na caixa: aceita como no Projeto A.
+        s = self.simulador
+        motivo = verificar_escalonabilidade(outras + [tarefa_nova], s.algoritmo, s.num_cpus)
+        if motivo is None:
+            return False
+        messagebox.showerror("Teste de escalonabilidade",
+                             f"Tarefa {tarefa_nova.id} impedida de ser escalonada: {motivo}.",
+                             parent=janela)
+        return True
 
     def _montar_area_status(self):
         self.rotulo_status = ttk.Label(self, text="Nenhum arquivo carregado.", anchor="w",
@@ -198,7 +227,9 @@ class Aplicacao(tk.Tk):
 
     def _carregar_arquivo_de_caminho(self, caminho):
         try:
-            config = CarregadorConfiguracao().carregar(caminho)
+            config = CarregadorConfiguracao().carregar(
+                caminho, testar_escalonabilidade=self.testar_escalonabilidade.get())
+            # Projeto B: o teste de escalonabilidade segue a caixa da barra de ferramentas.
         except (ValueError, OSError, UnicodeError) as erro:
             messagebox.showerror("Erro ao carregar arquivo", str(erro))
             return
@@ -462,6 +493,9 @@ class Aplicacao(tk.Tk):
             ingresso, duracao, periodo, prazo = numeros
 
             nova_tarefa = Tarefa(novo_id, cor, ingresso, duracao, periodo, prazo, eventos)
+            if self._impedida_pelo_teste(nova_tarefa, self.simulador.definicoes, janela):
+                return
+                # Projeto B: não cabe no teste de escalonabilidade -> não entra.
             self.simulador.definicoes.append(nova_tarefa)
             self.simulador.tarefas_por_id = {t.id: t for t in self.simulador.definicoes}
 
@@ -541,6 +575,11 @@ class Aplicacao(tk.Tk):
             if eventos is None:
                 return
             ingresso, duracao, periodo, prazo = numeros
+            editada = Tarefa(tarefa.id, cor, ingresso, duracao, periodo, prazo, eventos, tarefa.chegadas)
+            # Projeto B: cópia com os valores novos, só para o teste (a original ainda não mudou).
+            outras = [t for t in self.simulador.definicoes if t.id != tarefa.id]
+            if self._impedida_pelo_teste(editada, outras, janela):
+                return
 
             tarefa.cor = cor
             tarefa.ingresso = ingresso

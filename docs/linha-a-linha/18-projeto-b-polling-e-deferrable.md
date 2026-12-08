@@ -15,7 +15,7 @@ O BS (sessão 2) só usa sobras de CPU. O **Polling Server (PS)** e o **Deferrab
 Exemplo do livro (figuras 2.15 e 2.16), mesmo conjunto da figura 2.14 com um servidor C=1, P=5:
 
 - **PS (`teste_17_polling.cfg`)**: CPU 0 = `AAAABCBBBBAAAABDBB..`. Em t=0 não há aperiódica, o PS perde a capacidade. Em t=5 C chega junto com o período e roda na hora. Em t=10 de novo não há nada, perde. D chega em 12 e só roda em 15.
-- **DS (`teste_18_deferrable.cfg`)**: CPU 0 = `AAAABCBBBBAADAABBB..`. O DS guardou a capacidade desde t=10, então D roda em 12, interrompendo A.
+- **DS (`teste_18_deferrable.cfg`)**: CPU 0 = `AAAABCBBBBAADAABB...` (B com duração 7 desde a sessão 5; ver doc 20). O DS guardou a capacidade desde t=10, então D roda em 12, interrompendo A.
 
 Arredondamento: no livro D dura 0,5. O simulador só tem ticks inteiros, então D dura 1.
 

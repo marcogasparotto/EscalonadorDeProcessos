@@ -14,6 +14,8 @@ from constantes import MAX_CPUS, PALETA_CORES_PADRAO
 from escalonadores import ALGORITMOS_DE_ESCALONAMENTO
 # Importa o dicionário de algoritmos registrados (RM, EDF...). Usado para validar o nome do algoritmo lido no arquivo.
 
+from escalonabilidade import filtrar as filtrar_escalonaveis
+# Projeto B, sessão 5: teste de escalonabilidade (aceita as tarefas uma a uma, na ordem do arquivo).
 from tarefa import NOMES_SERVIDORES, Tarefa, normalizar_id
 # Importa a classe Tarefa, que guarda os dados estáticos de cada tarefa lida,
 # e normalizar_id, que transforma o texto do ID em int (ex.: 3) ou texto em maiúsculas (ex.: 'BS01').
@@ -177,8 +179,12 @@ class CarregadorConfiguracao:
         return instantes
         # Lista ordenada e verificada.
 
-    def carregar(self, caminho):
-        """Lê o arquivo e devolve uma Configuracao (ou levanta ValueError)."""
+    def carregar(self, caminho, testar_escalonabilidade=True):
+        """Lê o arquivo e devolve uma Configuracao (ou levanta ValueError).
+
+        Projeto B (req. B 3): com testar_escalonabilidade=True, cada tarefa só é aceita se
+        o conjunto continua escalonável. Com False, carrega como no Projeto A (sem teste);
+        a interface tem uma caixa para desligar o teste e mostrar estouros de prazo."""
         caminho = os.path.abspath(os.path.expanduser(caminho.strip()))
         # Remove espaços, expande '~' para a pasta do usuário e converte em caminho absoluto. Assim funciona com caminhos relativos e com '~/...'.
         if not os.path.isfile(caminho):
@@ -207,6 +213,17 @@ class CarregadorConfiguracao:
         tarefas, aperiodicas = self._ler_tarefas(linhas[1:], avisos)
         # Todas as demais linhas são tarefas. Voltam separadas: periódicas (e servidores) de um lado,
         # aperiódicas e esporádicas do outro. Os avisos são preenchidos dentro da própria lista 'avisos'.
+        if testar_escalonabilidade:
+            # Projeto B, sessão 5: teste de escalonabilidade antes de aceitar cada tarefa.
+            esporadicas = [t for t in aperiodicas if t.tipo == 'esporadica']
+            # A esporádica conta (pior caso: uma chegada a cada intervalo mínimo); a aperiódica não.
+            aceitas, avisos_teste = filtrar_escalonaveis(tarefas + esporadicas, algoritmo, num_cpus)
+            # Testa na ordem do arquivo (periódicas e servidores, depois esporádicas).
+            avisos.extend(avisos_teste)
+            # "Tarefa X impedida de ser escalonada: ..." (formato do professor, anotação A3).
+            tarefas = [t for t in tarefas if t in aceitas]
+            aperiodicas = [t for t in aperiodicas if t.tipo == 'aperiodica' or t in aceitas]
+            # Tira das listas as tarefas impedidas.
         if not tarefas:
             # Sem nenhuma periódica não há o que simular: aperiódicas sozinhas
             # precisam de um servidor, e servidor é declarado como tarefa periódica.
