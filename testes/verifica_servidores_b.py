@@ -183,6 +183,30 @@ def rodar():
               f"{len(aperiodicos)} jobs aperiódicos, donos {donos}; tipos que executaram {sorted(tipos)}; "
               f"perdas periódicas {perdas}"))
 
+    # 10) Exemplo passado pelo professor (caso-teste-rt-b-exemplo.txt), sem nenhuma alteração.
+    #     IDs em minúsculas e misturados (sS1, Ps02, a003, 15, esp02), um SS e um PS, 3 aperiódicas
+    #     e 2 esporádicas. Conferido à mão:
+    #     - a ESP02 (1/3) é recusada pelo teste: a utilização total vai a 1,20 > 1 CPU;
+    #     - as chegadas da esporádica são relativas ao ingresso (req. B 1.3): a 15 tem ingresso 0,
+    #       então chega em 0, 11, 21 e 47;
+    #     - SS1 atende a 15 em 0-1 e a A2 em 10-11 e 20-21 (reposições em 10, 20 e 30);
+    #       PS02 entra em 5 e atende A01 (5) e A003 (6), na ordem de chegada (FIFO);
+    #     - nenhuma periódica perde prazo; só aperiódicas/esporádicas, que são "melhor esforço".
+    c, sim = _simular(os.path.join(PASTA_TESTES, 'teste_21_exemplo_professor.cfg'))
+    ids = sorted(str(t.id) for t in c.tarefas + c.aperiodicas)
+    recusada = any('Tarefa ESP02 impedida de ser escalonada: utilização 1,20' in a for a in c.avisos)
+    linha = _linha_cpu(sim, 0, 12)
+    esperado = '1515T01T01T02A01A003...A2A2'
+    # Na linha da CPU, cada ID aparece por inteiro (15 = esporádica 15, T01 = periódica T01...).
+    chegadas_15 = sorted(j.liberacao for j in sim.jobs.values() if j.tarefa == 15)
+    perdas_periodicas = sum(1 for j in sim.jobs.values()
+                            if j.deadline_perdido and sim.tarefas_por_id[j.tarefa].tipo == 'periodica')
+    ok = (ids == ['15', 'A003', 'A01', 'A2', 'PS02', 'SS1', 'T01', 'T02'] and recusada
+          and linha == esperado and chegadas_15 == [0, 11, 21, 47] and perdas_periodicas == 0)
+    r.append(("teste_21 exemplo do professor", ok,
+              f"tarefas {ids}; ESP02 recusada: {recusada}; CPU0 {linha} (esperado {esperado}); "
+              f"chegadas da 15: {chegadas_15}; perdas periódicas {perdas_periodicas}"))
+
     return r
 
 

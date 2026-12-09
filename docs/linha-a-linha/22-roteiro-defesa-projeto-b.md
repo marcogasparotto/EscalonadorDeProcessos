@@ -1,6 +1,6 @@
 # 22. Roteiro da defesa · Projeto B (sessão 8)
 
-08/12/2026 · código congelado na branch `feat/projeto-b`. Todos os 44 testes passam:
+08/12/2026 · código congelado na branch `feat/projeto-b`. Todos os 45 testes passam:
 
 ```
 /opt/homebrew/bin/python3.13 testes/rodar_todos.py

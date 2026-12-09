@@ -41,6 +41,7 @@ EDF;1;1                 <- algoritmo;quantum;CPUs
 | teste_18_deferrable | RM;2;1 | Projeto B: figura 2.16 com DS01, B com duração 7 (com 8 o DS seria impedido no teste da sessão 5). D roda em 12. | CPU0 `AAAABCBBBBAADAABB...` |
 | teste_19_sporadic | RM;1;1 | Projeto B: figura 2.17 com tempos ×2. SS01 (C=5, P=20); reposições em 29 e 36. | CPU0 `AABBBBBBBCAACBBBDDBB` |
 | teste_20_varios_servidores | RM;1;2 | Projeto B: BS, PS, DS e SS juntos na mesma fila, com uma esporádica de 3 chegadas. | todos os jobs com um único dono, 0 perdidos |
+| teste_21_exemplo_professor | RM;2;1 | Exemplo passado pelo professor, sem alteração: IDs mistos/minúsculos, SS1 e PS02, 3 aperiódicas e 2 esporádicas. | ESP02 recusada (utilização 1,20); 0 periódicas perdidas |
 
 ## Roteiro sugerido para a demonstração
 

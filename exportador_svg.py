@@ -135,7 +135,10 @@ class ExportadorSVG:
             if eh_aperiodica(tid):
                 partes.append(f'<rect x="{x1}" y="{y+2}" width="{w}" height="{altura_linha-4}" fill="url(#listras)"/>')
             if w > 20:
-                partes.append(f'<text x="{x1 + w/2}" y="{y + altura_linha/2 + 3}" font-size="8" text-anchor="middle" fill="#FFFFFF">T{tid}</text>')
+                rotulo = f"T{tid}" if isinstance(tid, int) else str(tid)
+                # Projeto B: ID numérico vira "T1" (como no Projeto A); ID de texto já é legível
+                # sozinho ("T01", "A2"). Antes saía "TT01", com o T repetido.
+                partes.append(f'<text x="{x1 + w/2}" y="{y + altura_linha/2 + 3}" font-size="8" text-anchor="middle" fill="#FFFFFF">{rotulo}</text>')
 
         # marcadores de eventos pontuais
         for ev in eventos:

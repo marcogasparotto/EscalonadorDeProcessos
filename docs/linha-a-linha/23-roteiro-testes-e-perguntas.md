@@ -20,13 +20,13 @@
 /opt/homebrew/bin/python3.13 testes/rodar_todos.py
 ```
 
-O esperado é **44/44 passando**. O que cada grupo verifica:
+O esperado é **45/45 passando**. O que cada grupo verifica:
 
 | Script | O que testa |
 | --- | --- |
 | `rodar_todos.py` (parte A) | Carrega todos os `.cfg`/`.txt` do Projeto A com o teste de escalonabilidade **desligado** e confere que o resultado continua igual ao do Projeto A. |
 | `verifica_carregador_b.py` | IDs de texto, ordenação (BS2 antes de BS10), aperiódicas (período 0), esporádicas (período negativo) e chegadas inválidas. |
-| `verifica_servidores_b.py` (9 verificações) | Fila FIFO, BS (fig. 2.14), PS (fig. 2.15), DS (fig. 2.16), SS (fig. 2.17, capacidade 5→3→1→3→5) e os 4 servidores juntos com um único dono por job. |
+| `verifica_servidores_b.py` (10 verificações) | Fila FIFO, BS (fig. 2.14), PS (fig. 2.15), DS (fig. 2.16), SS (fig. 2.17, capacidade 5→3→1→3→5), os 4 servidores juntos com um único dono por job e o exemplo do professor (`teste_21`). |
 | `verifica_escalonabilidade_b.py` (8 verificações) | Limite de Liu-Layland, EDF, tempo de resposta (tabela 2.3 do livro: R_C = 16), jitter do DS e o formato da mensagem. |
 | `verifica_telas_b.py` (3 verificações) | Nova tarefa (4 tipos), editor de tarefa e Gantt/SVG com os marcadores novos. |
 
@@ -143,6 +143,21 @@ Carregue `teste_13_ids_texto.cfg` antes (exceto na linha 4). Ele tem BS01, PS02 
 | 7 | Executar completo e abrir Métricas | Tt, Tw, tr e trocas de contexto por tarefa (só jobs concluídos) e aproveitamento das CPUs. |
 | 8 | Exportar SVG | Borda grossa, listras, losango, "+" e legenda com o tipo de cada linha, iguais à tela. |
 
+### 2.7 Exemplo do professor (`teste_21_exemplo_professor.cfg`)
+
+É o arquivo `caso-teste-rt-b-exemplo.txt` que o professor passou, copiado sem nenhuma alteração. Carregue com a caixa marcada.
+
+| O que conferir | Esperado |
+| --- | --- |
+| IDs | `t01`, `sS1`, `Ps02`, `a003` e `esp02` viram `T01`, `SS1`, `PS02`, `A003` e `ESP02`. A tabela mostra 15 primeiro (número), depois os textos. |
+| Avisos | "Tarefa ESP02 impedida de ser escalonada: utilização 1,20 ultrapassa o limite 0,73 do RM (6 tarefas, 1 CPU), e no teste de tempo de resposta a tarefa T02 terminaria em 20 com prazo 15." e "Servidores reconhecidos: SS1 = Sporadic Server, PS02 = Polling Server." |
+| Ticks 0–11 | `15 15 T01 T01 T02 A01 A003 . . . A2 A2`. O SS1 roda a esporádica 15 em 0–1 e a A2 em 10–11. O PS02 entra em 5 (losango) e roda A01 e A003 na ordem de chegada. |
+| Esporádica 15 | Chega em 0, 11, 21 e 47 (ingresso 0 + cada valor da lista). |
+| Recargas | SS1: "+" em 0 (inicial), 10, 20, 30, 40 e 57. PS02: "+" em 5, 20, 35… (a cada 15). Entre 5 e 20 o PS02 não recarrega no meio: ele perdeu a capacidade em 7 porque a fila ficou vazia. |
+| Estouros | Só em aperiódica/esporádica: A2 (precisa de 5 ticks em 5, mas o SS1 só dá 2 a cada 10), e 15 nas chegadas 11 e 21 (ficou atrás da A2 na fila FIFO). Nenhuma periódica perde prazo. |
+| Caixa desmarcada | A ESP02 também carrega. Ela chega em 14, 17, 20, 37, 44 e 48: as chegadas são **relativas ao ingresso 7** (req. B 1.3). |
+| SVG | Na linha da CPU, os blocos aparecem como `T01`, `A2`, `T15`. Antes saía `TT01`; corrigido em 09/12. |
+
 ---
 
 ## Parte 3 · Perguntas conceituais
@@ -193,6 +208,9 @@ Carregue `teste_13_ids_texto.cfg` antes (exceto na linha 4). Ele tem BS01, PS02 
 26. **Por que a caixa "Teste de escalonabilidade"?** Para provar que o Projeto A continua igual: com ela desmarcada, dá para ver estouros de prazo, que o Projeto A precisava mostrar.
 27. **Por que a tarefa B do `teste_18` ficou com 7 e não 8?** Com 8, o pior caso do DS faz B terminar em 21 > 20. O livro também não garante esse conjunto. Com 7 o comportamento do DS na figura é o mesmo.
 
+28. **No exemplo do professor, a esporádica `esp02` tem ingresso 7 e chegadas `7,10,13…`. Por que ela chega em 14, e não em 7?** O req. B 1.3 diz que cada instante da lista é relativo ao instante de criação: "para uma tarefa criada no tempo 10, o valor 5 indica que ela só fica pronta no tempo 15". Então 7 + 7 = 14. Se o professor quis dizer instantes absolutos, a mudança é só em `instantes_de_chegada` (`simulador.py`).
+29. **O teste aceitou a tarefa 15, mas ela perdeu prazo. O teste está errado?** Não. O teste garante as **periódicas**, e nenhuma perdeu prazo. A esporádica entra na conta como C/|T| para reservar espaço na CPU, mas quem a executa é um servidor, que atende a fila em FIFO por melhor esforço. A 15 ficou atrás da A2, que é grande (5 ticks) para a capacidade do SS1 (2 a cada 10). Para garantir a 15, seria preciso um servidor só para ela (ex.: SS com C = 2 e P = 10).
+30. **Por que a ESP02 foi recusada?** Ela chega a cada 3 ticks com duração 1 (utilização 0,33). Somada ao resto, a utilização vai a 1,20, mais do que 1 CPU aguenta. Nenhum teste aprovaria isso.
 ---
 
 ## Parte 4 · "Onde está no código…?"
@@ -282,7 +300,7 @@ Os números de linha são da versão de 08/12. Se mudarem, procure pelo nome da 
 
 ## Parte 5 · Checklist do dia
 
-- [ ] `git pull` da branch e `rodar_todos.py` com 44/44.
+- [ ] `git pull` da branch e `rodar_todos.py` com 45/45.
 - [ ] Programa aberto; `teste_17` carregado.
 - [ ] VS Code com `simulador.py`, `escalonabilidade.py`, `configuracao.py` e `interface.py` abertos.
 - [ ] `docs/Projeto_B_telas.pdf` e este roteiro abertos.
